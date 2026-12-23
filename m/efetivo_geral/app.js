@@ -499,7 +499,7 @@ function passoCabecalho(el) {
       <p class="mini">Frentes sugeridas de: ${esc(p.origem)}. Dia, encarregado e frentes valem para a PD inteira.</p></div>` +
     p.frentes.map(f => `
     <div class="card" data-n="${f.n}">
-      <div class="linha"><h3>Frente ${f.n}</h3>${p.frentes.length > 1 ? `<button class="bt peq" data-acao="rem" style="flex:0">Remover</button>` : ''}</div>
+      <div class="linha"><h3>Frente ${f.n}</h3>${p.frentes.length > 1 ? `<button class="bt peq" data-acao="rem" style="flex:none">Remover</button>` : ''}</div>
       <input type="text" data-c="frente" value="${esc(f.frente)}" placeholder="Toque e escolha a frente de serviço" autocomplete="off">
       <ul class="busca-res lista-fr" hidden></ul>
       <div class="linha">
@@ -634,7 +634,7 @@ function passoEfetivo(el) {
     <p class="mini">${bs.app ? `Equipe do <b>seu último lançamento no app (${br(bs.app.data)})</b>. Confira e desmarque quem não veio hoje.${bs.sairam.length ? ` Saíram da Base e não entraram: ${esc(bs.sairam.slice(0, 8).join(', '))}${bs.sairam.length > 8 ? '…' : ''}.` : ''}` : `Pré-lista: equipe da última PD de ${esc(p.encarregado)} + quem esteve com ele na Base nos últimos ${E.listas.dias_prelista || 3} dias (até ${br(E.listas.data_base) || '—'}). Só admitidos sem demissão; o encarregado não entra. Desmarque quem não estava.`}</p>
     <div class="card" style="padding:4px 8px">
       <div class="linha" style="padding:6px 4px"><b>F${f.n} – ${esc(f.frente)}: ${tot(f.n)} marcadas</b>
-        ${naFrente.length ? `<button class="bt peq" id="btTodos" style="flex:0">${naFrente.every(x => marcadoAqui(x.nome)) ? 'Desmarcar todos' : 'Marcar todos'}</button>` : ''}</div>
+        ${naFrente.length ? `<button class="bt peq" id="btTodos" style="flex:none;white-space:nowrap">${naFrente.every(x => marcadoAqui(x.nome)) ? 'Desmarcar todos' : 'Marcar todos'}</button>` : ''}</div>
       ${htmlNa || '<div class="vazio">Ninguém da pré-lista nesta frente.</div>'}${htmlAdd}
     </div>
     ${outros.length ? `<details class="card"><summary>+ ${outros.length} que não estavam no último lançamento – toque para marcar na F${f.n}</summary>${htmlOut}</details>` : ''}
@@ -791,7 +791,7 @@ function passoEquipamentos(el) {
       <datalist id="dl_${tipo}">${S.nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       ${lista.map((x, i) => `<div class="eq" data-i="${i}">
         <div class="linha"><b>${i + 1}.</b><select data-c="frente_n">${opFrentes(x.frente_n)}</select>
-          <button class="bt peq" data-acao="rem" style="flex:0" aria-label="Remover">✕</button></div>
+          <button class="bt peq" data-acao="rem" style="flex:none" aria-label="Remover">✕</button></div>
         <input type="text" list="dl_${tipo}" data-c="maquina" value="${esc(x.maquina)}" placeholder="${T.ex}">
         <div class="linha">
           <div><label class="campo">Empresa</label><input type="text" list="dlEmpresas" data-c="empresa" value="${esc(x.empresa)}" placeholder="ex.: SGR"></div>
