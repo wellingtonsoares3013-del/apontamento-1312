@@ -1,0 +1,9 @@
+/* Cores únicas do app (paleta 4: grafite + amarelo segurança). Carrega antes do estilo de cada módulo. */
+[hidden]{display:none!important}
+:root{--azul:#2B2F33;--azul2:#8A8E93;--fundo:#F3F2EE;--card:#FFFFFF;--texto:#1B1D20;--cinza:#5F5E58;--linha:#E2E0DA;--sobre:#FFFFFF;
+--verde:#1F7A4A;--verdeF:#DDF1E5;--verm:#B42318;--vermF:#FDECEA;--amb:#8A4B00;--ambF:#FFF1CC;--acao:#F5B700;--acao-txt:#1B1D20;--info:#1D5C96;
+--sombra:0 1px 2px rgba(20,20,20,.06),0 6px 18px rgba(20,20,20,.07);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not(.claro){--azul:#E8E6E1;--azul2:#6E7278;--fundo:#121314;--card:#1E2023;--texto:#F2F1ED;--cinza:#B0AFA8;--linha:#33373C;--sobre:#1B1D20;
+--verde:#6FCF97;--verdeF:#17301F;--verm:#FF9B8F;--vermF:#3A1C19;--amb:#FFC46B;--ambF:#38290D;--info:#8FC1EE;--sombra:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}}
+:root.escuro{--azul:#E8E6E1;--azul2:#6E7278;--fundo:#121314;--card:#1E2023;--texto:#F2F1ED;--cinza:#B0AFA8;--linha:#33373C;--sobre:#1B1D20;
+--verde:#6FCF97;--verdeF:#17301F;--verm:#FF9B8F;--vermF:#3A1C19;--amb:#FFC46B;--ambF:#38290D;--info:#8FC1EE;--sombra:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}

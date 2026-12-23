@@ -1,0 +1,129 @@
+/* NUVEM do módulo: listas, fila de envio e PDs já lançadas. A sessão é a do login único (comum/ponte.js). */
+'use strict';
+
+const Nuvem = {
+  ligada: () => !!CONFIG.nuvens.EFETIVO_GERAL,
+  sessao: () => (Ponte.usuario() || {}).sessao || '',
+  erro: '',          // último problema (mostrado na tela inicial)
+  enviando: false,
+
+  chamar: (acao, dados = {}, espera = 60000) => Ponte.pedir(CONFIG.nuvens.EFETIVO_GERAL, acao, { aparelho: E.aparelho || '', ...dados }, espera),
+
+  /* listas novas? baixa e troca. Devolve true se trocou. */
+  async baixarListas() {
+    const j = await Nuvem.chamar('listas', { sessao: Nuvem.sessao(), desde: E.listas?.gerado_em || '' });
+    if (j.igual || !j.listas) return false;
+    if (j.listas.formato !== 'PD-1312-LISTAS') throw erroNosso('listas da nuvem em formato errado');
+    await BD.gravar('cfg', j.listas, 'listas'); E.listas = j.listas; montarCadastro();
+    await registrar('listas', { detalhe: 'nuvem: listas de ' + (j.listas.gerado_em || '') });
+    return true;
+  },
+
+  /* envia o que estiver pendente: PDs salvas e ainda não enviadas (por dia) e depois as fotos, uma por vez */
+  async enviarPendentes(mostrar = false) {
+    Nuvem.desenharEstado();   // o contador da tela inicial vale também sem internet
+    if (!Nuvem.ligada() || !Nuvem.sessao() || Nuvem.enviando) return;   // 0.9.1: o ADMIN também lança e envia
+    if (navigator.onLine === false) { if (mostrar) aviso('Sem internet: as PDs ficam guardadas e sobem quando a internet voltar.', 4000); return; }
+    Nuvem.enviando = true; Nuvem.desenharEstado();
+    let nPD = 0, nFoto = 0;
+    try {
+      const pend = E.pds.filter(p => p.status === 'salva' && !p.exportado_em);
+      for (const data of [...new Set(pend.map(p => p.data))].sort()) {
+        const pk = await montarExportacao(data, true);
+        if (!pk) continue;
+        await Nuvem.chamar('enviar', { sessao: Nuvem.sessao(), nome: pk.nome, conteudo: JSON.stringify(pk.conteudo) });
+        const agora = new Date().toISOString();
+        for (const p of pk.pds) {   // só marca se a PD não mudou durante o envio
+          const atual = E.pds.find(x => x.id === p.id);
+          if (atual && atual.status === 'salva' && atual.salvo_em === p.salvo_em) { atual.exportado_em = agora; await BD.gravar('pds', atual); nPD++;
+            // a PD aberta na tela é uma cópia: marca nela também, senão o “Voltar” grava a cópia sem a marca e ela sobe de novo
+            if (E.pd && E.pd.id === p.id && E.pd.salvo_em === p.salvo_em) E.pd.exportado_em = agora; }
+        }
+        for (const r of pk.registro) { r.exportado_em = agora; await BD.gravar('log', r); }
+      }
+      const salvas = new Map(E.pds.filter(p => p.status === 'salva').map(p => [p.id, p]));
+      for (const f of (await BD.todos('fotos')) || []) {
+        const p = salvas.get(f.pd);
+        if (!p || f.exportada_em) continue;
+        const pk = await pacoteFoto(p, f);
+        await Nuvem.chamar('enviar', { sessao: Nuvem.sessao(), nome: pk.nome, conteudo: pk.conteudo }, 120000);
+        f.exportada_em = new Date().toISOString(); await BD.gravar('fotos', f); nFoto++;
+      }
+      Nuvem.erro = '';
+      if (mostrar || nPD || nFoto) aviso(nPD || nFoto ? `☁ Enviado para a nuvem: ${nPD} PD(s)${nFoto ? `, ${nFoto} foto(s)` : ''}` : '☁ Nada pendente: tudo já está na nuvem.', 3500);
+    } catch (e) {
+      Nuvem.erro = emPortugues(e, 'não consegui enviar');
+      if (mostrar) aviso('Não enviou: ' + Nuvem.erro + '. Fica guardado no celular e tenta de novo sozinho.', 5000);
+    } finally { Nuvem.enviando = false; Nuvem.desenharEstado(); if (nPD && !Nuvem.erro && Nuvem.pendentes()) setTimeout(() => Nuvem.enviarPendentes(), 4000); }   // PD salva durante o envio: não espera a próxima rodada
+  },
+
+  pendentes: () => E.pds.filter(p => p.status === 'salva' && !p.exportado_em).length,
+
+  /* faixa de situação na tela inicial do apontador */
+  html() {
+    if (!Nuvem.ligada() || !E.usuario) return '';
+    const n = Nuvem.pendentes();
+    let cls = 'OK', txt = '☁ Nuvem: tudo enviado.';
+    if (Nuvem.enviando) { cls = 'ATENCAO'; txt = '☁ Enviando para a nuvem…'; }
+    else if (!Nuvem.sessao()) { cls = 'BLOQUEIA'; txt = `☁ A entrada de hoje venceu${n ? ` (${n} PD(s) esperando)` : ''}: <a href="#" id="lnReentrar">entre de novo</a> para enviar.`; }
+    else if (n) { cls = 'ATENCAO'; txt = `☁ ${n} PD(s) esperando envio${Nuvem.erro ? ' (' + esc(Nuvem.erro) + ')' : ''}. Sobe sozinho quando houver internet.`; }
+    return `<div class="alerta ${cls}" id="nuvemEstado">${txt}</div>`;
+  },
+  desenharEstado() {
+    Ponte.fila('EFETIVO_GERAL', Nuvem.pendentes());
+    const el = document.getElementById('nuvemEstado');
+    if (el) { el.outerHTML = Nuvem.html() || '<div id="nuvemEstado"></div>'; Nuvem.ligarEstado(); }
+  },
+  ligarEstado() {
+    const l = document.getElementById('lnReentrar');
+    if (l) l.onclick = ev => { ev.preventDefault(); Ponte.entrar(); };
+  },
+
+  /* ao abrir o app, ao voltar a internet, ao voltar para o app e a cada 3 minutos: listas novas + fila de envio */
+  async sincronizar(agora = false) {
+    if (!Nuvem.ligada() || !Nuvem.sessao() || navigator.onLine === false || Nuvem.sincronizando) return;
+    if (!agora && Date.now() - (Nuvem.ultimoSinc || 0) < 60000) { await Nuvem.enviarPendentes(); return; }   // abrir e fechar o app várias vezes não vira enxurrada de consultas
+    Nuvem.sincronizando = true; Nuvem.ultimoSinc = Date.now();
+    try { await Nuvem.sincronizar1(); } finally { Nuvem.sincronizando = false; }
+  },
+  async sincronizar1() {
+    if (Date.now() - (Nuvem.ultimaLista || 0) > 1200000) try {   // listas: no máximo a cada 20 min
+      Nuvem.ultimaLista = Date.now(); if (await Nuvem.baixarListas() && !['pd', 'impressao', 'rdo', 'confpd'].includes(E.tela)) { aviso('Listas atualizadas pela nuvem', 2500); desenhar(); } }
+    catch (e) { Nuvem.erro = emPortugues(e, 'não consegui baixar as listas'); }
+    await Nuvem.enviarPendentes();
+    await Nuvem.buscarFeitas(E.data);
+    await Nuvem.buscarUltimas();
+  },
+
+  /* quem já lançou no dia (só nome e hora, sem o conteúdo): evita duas PDs do mesmo encarregado */
+  async buscarFeitas(data) {
+    if (!Nuvem.ligada() || !Nuvem.sessao() || navigator.onLine === false) return;
+    try {
+      const j = await Nuvem.chamar('feitas', { data });
+      E.feitas = new Map((j.feitas || []).map(x => [norm(x.encarregado), x])); E.feitasDe = data;
+      if (E.tela === 'inicio' && E.data === data) desenhar();
+    } catch (e) { /* a lista de pendentes continua com o que há no aparelho */ }
+  },
+  /* celular novo: traz da nuvem os últimos lançamentos DA PRÓPRIA pessoa, para servirem de base */
+  async buscarUltimas() {
+    if (!Nuvem.sessao() || navigator.onLine === false || await BD.ler('cfg', 'ultimas_ok')) return;
+    try {
+      const j = await Nuvem.chamar('ultimas', {}, 120000); let n = 0;
+      for (const p of j.pds || []) {
+        if (E.pds.some(x => x.id === p.id)) continue;
+        ['equipe', 'desmarcados', 'pesados', 'leves', 'paralisacoes', 'horas_extras', 'chuva'].forEach(k => { if (!Array.isArray(p[k])) p[k] = []; });
+        p.frentes_iniciadas = p.frentes.map(f => f.n);   // já montadas: não refaz a pré-lista em cima do que foi lançado
+        Object.assign(p, { status: 'salva', exportado_em: p.salvo_em || new Date().toISOString(), impressoes: [], historico: [], alertas: [], fotos: [], fotos_nuvem: p.fotos || [] });
+        await BD.gravar('pds', p); E.pds.push(p); n++;
+      }
+      await BD.gravar('cfg', new Date().toISOString(), 'ultimas_ok');
+      if (n && E.tela === 'inicio') desenhar();
+    } catch (e) { /* tenta na próxima */ }
+  },
+};
+
+window.addEventListener('online', () => Nuvem.sincronizar());
+setInterval(() => { if (document.visibilityState === 'visible') Nuvem.sincronizar(); }, 180000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Nuvem.sincronizar(); });
+/* ao sair do módulo: espera o envio que está no meio, para não subir duas vezes */
+Ponte.antesDeSair = async () => { await Nuvem.enviarPendentes(); while (Nuvem.enviando) await new Promise(ok => setTimeout(ok, 150)); };
