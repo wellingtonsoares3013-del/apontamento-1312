@@ -569,7 +569,7 @@ function diagnostico(r, ap) {
   if (trab && (!r.encarregado || !r.frente)) B.push('Escolha o encarregado e a frente.');
   if (r.encarregado && !L.encarregados.includes(r.encarregado)) B.push('Encarregado fora da LISTAS: escolha da lista.');
   if (r.frente && !L.frentes.includes(r.frente)) B.push('Frente fora da LISTAS: escolha da lista.');
-  if (!L.apontadores.includes(E.usuario.nome)) B.push(`O seu nome (${E.usuario.nome}) não está na LISTAS de APONTADORES: avise o administrador.`);
+  if (L.eu === undefined ? !L.apontadores.includes(E.usuario.nome) : !L.eu) B.push(`O seu nome (${E.usuario.nome}) não está na aba LISTAS do Levantamento, coluna APONTADORES. ${Ponte.ehAdmin() ? 'Inclua lá e abra esta tela de novo.' : 'Avise o administrador.'}`);
   const hp = r.situacao === 'TRABALHOU COM PARADA' ? horas(r.parada_inicio, r.parada_termino, 0) : 0, h = trab ? Math.max(horas(r.inicio, r.termino, r.almoco) - hp, 0) : 0;
   if (hor && trab) {
     if (!r.inicio || !r.termino) B.push('Preencha início e término.');
