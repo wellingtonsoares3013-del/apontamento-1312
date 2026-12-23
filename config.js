@@ -13,6 +13,6 @@ const CONFIG = Object.freeze({
     EQUIPAMENTOS: 'https://script.google.com/macros/s/AKfycbxMf7Xl1SmXrUl-Cu-HrpHeyX1AV1f8Vo-SMmbhzJR5pS7Qs7kURNtr2r3IMRA46pgr/exec',      // também Abastecimento e Frota
     PLUVIOMETRIA: 'https://script.google.com/macros/s/AKfycbyKE3dbVbbMnhPhGXEE9Rpo8gDeYzU45wYP4Nzw7hey-InHQ5rfqg9bQlr4ZiYWkGsc/exec',
   }),
-  google_client_id: '',
+  google_client_id: '1063837539324-gmgolcggu5kg8l30en1ldo4gm541mf3e.apps.googleusercontent.com',
   contato_admin: 'Planejamento e Custos – Obra 1312',
 });
