@@ -43,21 +43,23 @@ const Feitos = (() => {
     for (let i = 0; i < a.f.length && S.aberto === a; i++) { if (a.f[i]) continue;
       try { a.f[i] = (await pedir('rdo_foto_ver', { data: a.x.data, classe: a.x.classe, versao: a.d.versao, i })).b64; } catch (e) { a.falha = e.message; } if (S.aberto === a) tela(a); }
   }
+  /* as fotos na ordem das frentes, cada uma com a posição dela no RDO */
+  const itens = a => Fotos.porFrente((a.f || []).map((b64, i) => ({ b64, i, frente: ((a.d && a.d.frentes) || [])[i] || '' })));
   function tela(a) {
-    const d = a.d, x = d || a.x, f = a.f || [], prontas = f.filter(Boolean).length;
+    const d = a.d, x = d || a.x, f = a.f || [], I = itens(a), grupos = [...new Set(I.map(y => y.frente))], prontas = f.filter(Boolean).length;
     $('#titulo').textContent = 'RDO ' + RDOtxt.nome(x.classe); $('#subtitulo').textContent = br(x.data) + ' · concluído';
     $('#tela').innerHTML = `<div class="alerta OK">✓ Concluído por ${esc(x.nome)} em ${esc(x.quando)} · versão ${x.versao}</div>${x.faltavam ? `<div class="alerta ATENCAO">Quando foi concluído, faltavam ${x.faltavam} PD(s).</div>` : ''}
       ${a.erro ? `<div class="alerta ATENCAO">${esc(a.erro)}</div>` : ''}
       ${d && d.versoes && d.versoes.length > 1 ? `<div class="card"><label class="campo" for="ver">Versão</label><select id="ver" style="width:100%">${d.versoes.map(v => `<option value="${v.versao}" ${v.versao === d.versao ? 'selected' : ''}>Versão ${v.versao} · ${esc(v.quando)} · ${esc(v.nome)}</option>`).join('')}</select></div>` : ''}
       ${!d ? `<div class="card vazio">${a.erro ? 'Não consegui abrir.' : 'Abrindo…'}</div>` : `<div class="card"><div class="rdo-txt" id="txtC">${esc(d.texto)}</div><div class="dupla"><button class="bt" id="cpC">Copiar</button><button class="bt prim" id="zapC">WhatsApp</button></div></div>
-      ${f.length ? `<div class="card"><h3>Fotos (${f.length})</h3><div class="ft-gr">${f.map((b, i) => b ? `<img src="data:image/jpeg;base64,${b}" alt="Foto ${i + 1}">` : `<div class="ft-v">${a.falha ? 'não abriu' : 'abrindo…'}</div>`).join('')}</div>
+      ${f.length ? `<div class="card"><h3>Fotos (${f.length})</h3>${grupos.map(g => `${g || grupos.length > 1 ? `<b class="ft-t">${esc(g || 'Sem frente')}</b>` : ''}<div class="ft-gr">${I.filter(y => y.frente === g).map(y => y.b64 ? `<img src="data:image/jpeg;base64,${y.b64}" alt="Foto ${I.indexOf(y) + 1}${g ? ' – ' + esc(g) : ''}">` : `<div class="ft-v">${a.falha ? 'não abriu' : 'abrindo…'}</div>`).join('')}</div>`).join('')}
         ${prontas === f.length ? Fotos.botoes() : a.falha ? `<p class="mini">${esc(a.falha)}</p><button class="bt" id="maisF">Tentar de novo</button>` : ''}</div>` : '<p class="mini" style="text-align:center">Este RDO foi concluído sem fotos.</p>'}`}`;
     if (!d) return;
     if ($('#ver')) $('#ver').onchange = e => abrir(d.versoes.find(v => v.versao === +e.target.value), S.volta);
     $('#cpC').onclick = async () => { try { await navigator.clipboard.writeText(d.texto); aviso('Texto copiado.'); } catch (e) { aviso('Não consegui copiar: segure o texto e copie.'); } };
     $('#zapC').onclick = () => mandarTexto(d.texto);
     if ($('#maisF')) $('#maisF').onclick = () => { fotos(a); tela(a); };
-    Fotos.ligar($('#tela'), () => f, d.classe, d.data);
+    Fotos.ligar($('#tela'), () => itens(a), d.classe, d.data);
   }
   const fechar = () => { if (!S.aberto) return false; S.aberto = null; S.volta(); return true; };
   return { ler, abrir, fechar, aberto: () => !!S.aberto };

@@ -23,13 +23,15 @@ const Fotos = (() => {
       i += 2 + (b[i + 2] << 8 | b[i + 3]); }
     return { w: 4, h: 3 };
   }
+  /* junta as fotos da mesma frente, na ordem das frentes do RDO; as sem frente ficam no fim. A foto é { b64, frente } */
+  const porFrente = (lista, ordem) => { const o = [...new Set([...(ordem || []), ...lista.map(x => x.frente).filter(Boolean)])], p = x => x.frente ? o.indexOf(x.frente) : 1e6; return lista.map((x, i) => [x, i]).sort((a, b) => p(a[0]) - p(b[0]) || a[1] - b[1]).map(a => a[0]); };
   /* PDF A4 com 2 fotos por folha. As fotos entram como estão (sem perder qualidade) */
   function pdf(lista, titulo) {
     const enc = new TextEncoder(), partes = [], pos = []; let n = 0;
     const poe = x => { const b = typeof x === 'string' ? enc.encode(x) : x; partes.push(b); n += b.length; };
     const obj = (i, fn) => { pos[i] = n; poe(i + ' 0 obj\n'); fn(); poe('\nendobj\n'); };
     const tx = s => [...String(s).replace(/[–—]/g, '-')].map(c => { const k = c.charCodeAt(0); return k > 255 ? '?' : k > 126 || '()\\'.includes(c) ? '\\' + k.toString(8).padStart(3, '0') : c; }).join('');
-    const F = lista.map(x => { const b = bytes(x); return Object.assign({ b }, tamanho(b)); }), P = Math.ceil(F.length / 2), pg = i => 4 + i * 2, im = i => 4 + P * 2 + i;
+    const F = lista.map(x => { const b = bytes(x.b64); return Object.assign({ b, fr: x.frente || '' }, tamanho(b)); }), P = Math.ceil(F.length / 2), pg = i => 4 + i * 2, im = i => 4 + P * 2 + i;
     poe('%PDF-1.4\n%'); poe(new Uint8Array([226, 227, 207, 211, 10]));
     obj(1, () => poe('<</Type/Catalog/Pages 2 0 R>>'));
     obj(2, () => poe(`<</Type/Pages/Count ${P}/Kids[${Array.from({ length: P }, (_, i) => pg(i) + ' 0 R').join(' ')}]>>`));
@@ -37,7 +39,7 @@ const Fotos = (() => {
     for (let i = 0; i < P; i++) {
       const L = F.slice(i * 2, i * 2 + 2); let c = `BT /F1 12 Tf 36 806 Td (${tx(titulo)}) Tj ET\n`;
       L.forEach((f, j) => { const H = L.length === 1 ? 730 : 355, topo = 794 - j * 378, e = Math.min(523 / f.w, H / f.h), w = f.w * e, h = f.h * e;
-        c += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((595 - w) / 2).toFixed(2)} ${(topo - h).toFixed(2)} cm /I${j} Do Q\nBT /F1 9 Tf 36 ${(topo - h - 11).toFixed(2)} Td (Foto ${i * 2 + j + 1} de ${F.length}) Tj ET\n`; });
+        c += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((595 - w) / 2).toFixed(2)} ${(topo - h).toFixed(2)} cm /I${j} Do Q\nBT /F1 9 Tf 36 ${(topo - h - 11).toFixed(2)} Td (Foto ${i * 2 + j + 1} de ${F.length}${f.fr ? tx(' - ' + f.fr.slice(0, 80)) : ''}) Tj ET\n`; });
       obj(pg(i), () => poe(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents ${pg(i) + 1} 0 R/Resources<</Font<</F1 3 0 R>>/XObject<<${L.map((_, j) => `/I${j} ${im(i * 2 + j)} 0 R`).join('')}>>>>>>`));
       obj(pg(i) + 1, () => poe(`<</Length ${enc.encode(c).length}>>stream\n${c}\nendstream`));
     }
@@ -46,9 +48,10 @@ const Fotos = (() => {
     return new Blob(partes, { type: 'application/pdf' });
   }
   const base = (classe, data) => 'RDO_' + RDOtxt.nome(classe).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '_' + data.split('-').reverse().join('-');
+  const limpa = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   const arquivos = (tipo, lista, classe, data) => { const n = base(classe, data);
     return tipo === 'pdf' ? [new File([pdf(lista, 'RDO ' + RDOtxt.nome(classe) + ' - ' + data.split('-').reverse().join('/') + ' - ETE Parque Novo Mundo')], n + '_fotos.pdf', { type: 'application/pdf' })]
-      : lista.map((b, i) => new File([bytes(b)], `${n}_foto${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' })); };
+      : lista.map((x, i) => new File([bytes(x.b64)], `${n}_foto${String(i + 1).padStart(2, '0')}${x.frente ? '_' + limpa(x.frente) : ''}.jpg`, { type: 'image/jpeg' })); };
   /* abre o "compartilhar" do aparelho com os arquivos; se ele não aceita arquivo, baixa. Volta: 'foi', 'baixou' ou '' (cancelou) */
   async function mandar(tipo, lista, classe, data) {
     return Entregar(arquivos(tipo, lista, classe, data), { pc: true });
@@ -57,5 +60,5 @@ const Fotos = (() => {
   const botoes = () => '<div class="dupla"><button class="bt prim" data-mf="pdf">Fotos em arquivo (PDF)</button><button class="bt" data-mf="jpg">Fotos como imagem</button></div><p class="mini">Escolha o WhatsApp na tela que abrir. O PDF chega como documento, sem o WhatsApp piorar as fotos.</p>';
   const ligar = (el, lista, classe, data) => el.querySelectorAll('[data-mf]').forEach(b => { b.onclick = async () => { b.disabled = true;
     try { if (await mandar(b.dataset.mf, lista(), classe, data) === 'baixou') aviso('Arquivo baixado. No WhatsApp, use o clipe › Documento.', 6000); } catch (e) { aviso('Não consegui montar o arquivo das fotos.'); } b.disabled = false; }; });
-  return { preparar, pdf, mandar, arquivos, botoes, ligar };
+  return { preparar, porFrente, pdf, mandar, arquivos, botoes, ligar };
 })();

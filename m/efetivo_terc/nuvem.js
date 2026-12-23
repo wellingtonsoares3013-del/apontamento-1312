@@ -44,10 +44,11 @@ const Nuvem = {
       const salvas = new Map(E.pds.filter(p => p.status === 'salva').map(p => [p.id, p]));
       for (const f of (await BD.todos('fotos')) || []) {
         const p = salvas.get(f.pd);
-        if (!p || f.exportada_em) continue;
+        const fr = p ? p.frentes.find(x => x.n === f.frente_n)?.frente || '' : '';
+        if (!p || (f.exportada_em && (f.frente_env === undefined || f.frente_env === fr))) continue;   // trocou a frente depois de enviar: sobe de novo e a foto muda de pasta
         const pk = await pacoteFoto(p, f);
         await Nuvem.chamar('enviar', { sessao: Nuvem.sessao(), nome: pk.nome, conteudo: pk.conteudo }, 120000);
-        f.exportada_em = new Date().toISOString(); await BD.gravar('fotos', f); nFoto++;
+        f.exportada_em = new Date().toISOString(); f.frente_env = fr; await BD.gravar('fotos', f); nFoto++;
       }
       Nuvem.erro = '';
       if (mostrar || nPD || nFoto) aviso(nPD || nFoto ? `☁ Enviado para a nuvem: ${nPD} PD(s)${nFoto ? `, ${nFoto} foto(s)` : ''}` : '☁ Nada pendente: tudo já está na nuvem.', 3500);

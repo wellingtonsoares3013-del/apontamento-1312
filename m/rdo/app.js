@@ -32,14 +32,24 @@ async function lerFotos() { const R = atual(); E.ft = { l: [], tirar: [] }; E.ft
 const gravarFotos = () => G.gravar(E.ftDe, E.ft).catch(() => aviso('O aparelho está sem espaço para guardar as fotos', 5000));
 const concDe = c => (E.d?.concluidos || []).find(x => x.classe === c), pendente = c => E.conc.find(x => x.data === E.data && x.classe === c);
 function mandarTexto(t) { return navigator.share ? navigator.share({ text: t }).then(() => true, e => { if (e.name !== 'AbortError') aviso('Não abriu o WhatsApp: use Copiar.'); return false; }) : (window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener'), Promise.resolve(true)); }
-function cartaoFotos() {
-  const f = E.ft.l;
-  return `<div class="card"><h3>Fotos${f.length ? ' (' + f.length + ')' : ''}</h3>${f.length ? `<div class="ft-gr">${f.map((x, i) => `<div class="ft-i"><img src="data:image/jpeg;base64,${x.b64}" alt="Foto ${i + 1}"><button data-tf="${i}" aria-label="Tirar a foto ${i + 1}">✕</button></div>`).join('')}</div>` : ''}
-    <div class="dupla" style="margin-bottom:10px"><button class="bt" id="cam">Tirar foto</button><button class="bt" id="gal">Galeria</button></div>
-    ${f.length ? Fotos.botoes() : '<p class="mini">As fotos ficam junto com o RDO concluído e podem ir para o WhatsApp.</p>'}</div>`;
+/* frentes deste RDO (dia e noite na mesma frente contam como uma) e o que já foi concluído com outra frente */
+const frentesDe = R => [...new Set(R.frentes.map(f => f.frente))];
+const trocou = x => x.up && (x.frente || '') !== (x.upF || '');
+const ordenadas = R => Fotos.porFrente(E.ft.l, frentesDe(R));
+function cartaoFotos(R) {
+  const f = E.ft.l, FR = frentesDe(R), sem = f.filter(x => !x.frente).length, porF = !E.op.juntas, fora = [...new Set(f.map(x => x.frente).filter(x => x && !FR.includes(x)))];
+  const opc = v => `<option value="">Sem frente</option>${[...FR, ...fora].map(x => `<option ${x === v ? 'selected' : ''} value="${esc(x)}">${esc(x)}</option>`).join('')}`;
+  const grade = L => L.length ? `<div class="ft-gr ft-m">${L.map(x => { const i = f.indexOf(x); return `<div><div class="ft-i"><img src="data:image/jpeg;base64,${x.b64}" alt="Foto ${i + 1}"><button data-tf="${i}" aria-label="Tirar a foto ${i + 1}">✕</button></div><select data-ff="${i}" aria-label="Frente da foto ${i + 1}" class="${x.frente ? '' : 'falta'}">${opc(x.frente || '')}</select></div>`; }).join('')}</div>` : '';
+  const par = (k, d) => `<div class="dupla"><button class="bt" ${k}="${esc(d)}" data-de="cam">Tirar foto</button><button class="bt" ${k}="${esc(d)}" data-de="gal">Escolher fotos</button></div>`;
+  return `<div class="card" id="cFt"><h3>Fotos${f.length ? ' (' + f.length + ')' : ''}</h3>
+    <div class="chips" style="margin-bottom:12px"><button data-modo="" class="${porF ? 'on' : ''}" aria-pressed="${porF}">Por frente</button><button data-modo="1" class="${porF ? '' : 'on'}" aria-pressed="${!porF}">Todas juntas</button></div>
+    ${sem && f.length ? `<div class="alerta ATENCAO">${sem} foto(s) sem frente. Escolha embaixo de cada foto${FR.length > 1 ? ' ou marque todas de uma vez' : ''}.<select id="marca" aria-label="Marcar todas as fotos sem frente" style="width:100%;margin-top:8px"><option value="">Marcar as sem frente como…</option>${FR.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>` : ''}
+    ${porF ? [...FR, ...fora].map(x => { const L = f.filter(y => y.frente === x); return `<div class="ft-fr"><b>${esc(x)}</b>${L.length ? ` <span class="mini">${L.length} foto(s)</span>` : ''}${grade(L)}${FR.includes(x) ? par('data-pf', x) : ''}</div>`; }).join('') + (sem ? `<div class="ft-fr"><b>Sem frente</b> <span class="mini">${sem} foto(s)</span>${grade(f.filter(x => !x.frente))}</div>` : '')
+      : grade(f) + par('data-pf', '') + '<p class="mini">Escolha várias fotos e depois marque a frente de cada uma.</p>'}
+    ${f.length ? '<div class="ft-fr">' + Fotos.botoes() + '</div>' : '<p class="mini">As fotos ficam junto com o RDO concluído e podem ir para o WhatsApp.</p>'}</div>`;
 }
 function cartaoConcluir(R, t) {
-  const c = concDe(R.classe), q = pendente(R.classe), novas = E.ft.l.filter(x => !x.up).length + E.ft.tirar.length, igual = c && c.texto === t && !novas;
+  const c = concDe(R.classe), q = pendente(R.classe), novas = E.ft.l.filter(x => !x.up || trocou(x)).length + E.ft.tirar.length, igual = c && c.texto === t && !novas;
   if (E.d && !E.d.concluidos) return '<div class="alerta ATENCAO">Para concluir o RDO, falta publicar o EfetivoGeral.gs novo no Google.</div>';
   return `<div class="card" id="cConc"><h3>Conclusão</h3>
     ${c ? `<div class="alerta OK">✓ RDO concluído por ${esc(c.nome)} em ${esc(c.quando)}${c.versao > 1 ? ' · versão ' + c.versao : ''}</div><button class="bt" id="verC" style="width:100%">Ver o RDO concluído</button>` : ''}
@@ -51,9 +61,9 @@ function cartaoConcluir(R, t) {
 }
 async function concluir(R, t, falta) {
   if (falta && !confirm(`Ainda faltam ${falta} PD(s) desta classificação. Concluir mesmo assim?`)) return;
-  const c = concDe(R.classe);
+  const c = concDe(R.classe), L = ordenadas(R);
   E.conc = E.conc.filter(x => !(x.data === E.data && x.classe === R.classe));
-  E.conc.push({ rid: novoId(), data: E.data, classe: R.classe, texto: t, base: c ? c.versao : 0, faltam: falta || 0, fotos: E.ft.l.filter(x => !x.up).map(x => x.rid), tirar: E.ft.tirar.slice(), ft: E.ftDe });
+  E.conc.push({ rid: novoId(), data: E.data, classe: R.classe, texto: t, base: c ? c.versao : 0, faltam: falta || 0, fotos: L.filter(x => !x.up).map(x => x.rid), frentes: Object.fromEntries(L.map(x => [x.rid, x.frente || ''])), tirar: E.ft.tirar.slice(), ft: E.ftDe });
   await G.gravar('conc', E.conc); E.editado[R.classe] = true; guardar(); E.okTxt = ''; desenhar(); subir();   // o que foi concluído fica congelado neste aparelho
 }
 function desenhar() {
@@ -75,7 +85,7 @@ function desenhar() {
       <div class="dupla"><button class="bt" id="copiar">Copiar</button><button class="bt prim" id="zap">WhatsApp</button></div>
       <p class="mini">${env(R.classe) ? `Último enviado: ${esc(env(R.classe).quando)} por ${esc(env(R.classe).nome)}` : 'Ainda não enviado.'}${E.fila.length ? ` · ${E.fila.length} cópia(s) esperando internet` : ''}</p>
       ${E.editado[R.classe] ? '<button class="bt" id="refazer">Refazer do zero (perde os ajustes)</button>' : ''}</div>
-    ${cartaoFotos()}${cartaoConcluir(R, RDOtxt.texto(R, E.data, E.op))}`}
+    ${cartaoFotos(R)}${cartaoConcluir(R, RDOtxt.texto(R, E.data, E.op))}`}
     <div class="versao">versão ${VERSAO_APP}</div>`;
   const T = $('#tela'), on = (q, fn) => T.querySelectorAll(q).forEach(b => { b.onclick = ev => { ev.preventDefault(); fn(b); }; });
   $('#dia').onchange = e => { if (e.target.value) trocarDia(e.target.value); };
@@ -85,7 +95,12 @@ function desenhar() {
   on('#copiar', async () => { const t = RDOtxt.texto(R, E.data, E.op); try { await navigator.clipboard.writeText(t); aviso('Texto copiado.'); registrar(R.classe, t); } catch (e) { aviso('Não consegui copiar: segure o texto e copie.'); } });
   on('#zap', async () => { const t = RDOtxt.texto(R, E.data, E.op); if (await mandarTexto(t)) registrar(R.classe, t); });
   if (!R) return; const t = RDOtxt.texto(R, E.data, E.op);
-  on('#cam', () => $('#arqCam').click()); on('#gal', () => $('#arqGal').click()); Fotos.ligar(T, () => E.ft.l.map(x => x.b64), R.classe, E.data);
+  const FR = frentesDe(R), marcar = async (L, v) => { L.forEach(x => { x.frente = v; }); await gravarFotos(); const y = scrollY; desenhar(); scrollTo(0, y); };
+  on('[data-pf]', b => { E.ftPara = b.dataset.pf || (FR.length === 1 ? FR[0] : ''); $(b.dataset.de === 'cam' ? '#arqCam' : '#arqGal').click(); });
+  on('[data-modo]', b => { E.op.juntas = !!b.dataset.modo; G.gravar('op', E.op); const y = scrollY; desenhar(); scrollTo(0, y); });
+  T.querySelectorAll('[data-ff]').forEach(s => { s.onchange = () => marcar([E.ft.l[+s.dataset.ff]], s.value); });
+  if ($('#marca')) $('#marca').onchange = e => { if (e.target.value) marcar(E.ft.l.filter(x => !x.frente), e.target.value); };
+  Fotos.ligar(T, () => ordenadas(R), R.classe, E.data);
   on('[data-tf]', async b => { const x = E.ft.l[+b.dataset.tf]; if (!confirm('Tirar esta foto do RDO?')) return; E.ft.l = E.ft.l.filter(y => y !== x); if (x.up) E.ft.tirar.push(x.rid); await gravarFotos(); desenhar(); });
   if ($('#okC')) $('#okC').onchange = e => { E.okTxt = e.target.checked ? R.classe + t : ''; $('#concl').disabled = !e.target.checked; };
   on('#concl', () => concluir(R, t, falta)); on('#verC', () => Feitos.abrir(concDe(R.classe), () => { desenhar(); }));
@@ -109,15 +124,15 @@ async function subirConc() {
   const N = CONFIG.nuvens.EFETIVO_GERAL, mostra = m => { E.subindoConc = m; if (E.ed < 0) desenhar(); };
   for (const q of E.conc.filter(x => !x.erro)) {
     try {
-      const g = (await G.ler(q.ft)) || { l: [], tirar: [] }, F = g.l.filter(x => q.fotos.includes(x.rid)); q.no = q.no || [];
-      for (const [i, x] of F.entries()) { if (q.no.includes(x.rid)) continue; mostra(`Mandando a foto ${i + 1} de ${F.length}…`); await Ponte.pedir(N, 'rdo_foto', { data: q.data, classe: q.classe, rid: x.rid, b64: x.b64 }, 120000); q.no.push(x.rid); await G.gravar('conc', E.conc); }
+      const g = (await G.ler(q.ft)) || { l: [], tirar: [] }, fr = q.frentes || {}, F = q.fotos.map(r => g.l.find(x => x.rid === r)).filter(Boolean); q.no = q.no || [];
+      for (const [i, x] of F.entries()) { if (q.no.includes(x.rid)) continue; mostra(`Mandando a foto ${i + 1} de ${F.length}…`); await Ponte.pedir(N, 'rdo_foto', { data: q.data, classe: q.classe, rid: x.rid, frente: fr[x.rid] || '', b64: x.b64 }, 120000); q.no.push(x.rid); await G.gravar('conc', E.conc); }
       mostra('Concluindo…');
-      const j = await Ponte.pedir(N, 'rdo_concluir', { rid: q.rid, data: q.data, classe: q.classe, texto: q.texto, base: q.base, faltam: q.faltam, fotos: F.map(x => x.rid), tirar: q.tirar }, 120000);
+      const j = await Ponte.pedir(N, 'rdo_concluir', { rid: q.rid, data: q.data, classe: q.classe, texto: q.texto, base: q.base, faltam: q.faltam, fotos: F.map(x => x.rid), frentes: fr, tirar: q.tirar }, 120000);
       E.conc = E.conc.filter(x => x !== q); await G.gravar('conc', E.conc);
-      const h = E.ftDe === q.ft ? E.ft : (await G.ler(q.ft)) || g; h.l.forEach(x => { if (q.fotos.includes(x.rid)) x.up = true; }); h.tirar = h.tirar.filter(x => !q.tirar.includes(x)); await G.gravar(q.ft, h);
+      const h = E.ftDe === q.ft ? E.ft : (await G.ler(q.ft)) || g; h.l.forEach(x => { if (q.fotos.includes(x.rid)) x.up = true; if (j.frentes && x.rid in fr) x.upF = fr[x.rid]; }); h.tirar = h.tirar.filter(x => !q.tirar.includes(x)); await G.gravar(q.ft, h);
       const c = Object.assign({}, j.concluido, { texto: q.texto }), poe = d => { if (d) d.concluidos = (d.concluidos || []).filter(x => x.classe !== c.classe).concat(c); };
       if (E.data === q.data) { poe(E.d); if (E.d) await G.gravar('dia:' + q.data, E.d); } else { const d = await G.ler('dia:' + q.data); if (d) { poe(d); await G.gravar('dia:' + q.data, d); } }
-      aviso('RDO concluído ✓');
+      if (!j.frentes && Object.values(fr).some(Boolean)) aviso('RDO concluído ✓ A frente das fotos só fica guardada depois de publicar o EfetivoGeral.gs novo.', 7000); else aviso('RDO concluído ✓');
     } catch (e) {
       if (['cheio', 'ocupado', 'rede', 'offline', 'sessao', 'config'].includes(e.codigo)) throw e;   // tenta de novo depois
       if (e.codigo === 'falta_foto' && !q.refez) { q.refez = true; q.no = []; await G.gravar('conc', E.conc); return subirConc(); }
@@ -127,10 +142,10 @@ async function subirConc() {
   }
 }
 async function receberFotos(ev) {
-  const L = [...(ev.target.files || [])], k = E.ftDe, R = atual(); ev.target.value = ''; if (!L.length || !R || !k) return;
+  const L = [...(ev.target.files || [])], frente = E.ftPara || '', k = E.ftDe, R = atual(); ev.target.value = ''; if (!L.length || !R || !k) return;
   const cabe = 30 - E.ft.l.length; let ruins = 0; if (L.length > cabe) aviso('No máximo 30 fotos por RDO.', 5000);
   for (const [i, f] of L.slice(0, Math.max(0, cabe)).entries()) { aviso(`Preparando foto ${i + 1} de ${Math.min(L.length, cabe)}…`, 20000); let b64; try { b64 = await Fotos.preparar(f); } catch (e) { ruins++; continue; }
-    const x = { rid: novoId(), b64 }; if (E.ftDe === k) { E.ft.l.push(x); await gravarFotos(); } else { const g = (await G.ler(k)) || { l: [], tirar: [] }; g.l.push(x); await G.gravar(k, g); } }
+    const x = { rid: novoId(), b64, frente }; if (E.ftDe === k) { E.ft.l.push(x); await gravarFotos(); } else { const g = (await G.ler(k)) || { l: [], tirar: [] }; g.l.push(x); await G.gravar(k, g); } }
   aviso(ruins ? ruins + ' arquivo(s) não abriram como foto.' : 'Fotos prontas.', ruins ? 5000 : 1500); if (E.ed < 0) desenhar();
 }
 $('#arqCam').onchange = $('#arqGal').onchange = receberFotos;
@@ -151,7 +166,8 @@ function editar(R, f) {
       <label class="campo" for="hex">Hora extra (uma por linha)</label><textarea id="hex" rows="2">${esc(f.he.join('\n'))}</textarea></div>
     <button class="bt prim grande" id="pronto">Pronto</button><p class="mini">A PD do apontador e a planilha não mudam.</p>`;
   const txt = (id, fn) => { $(id).oninput = e => { fn(e.target.value); E.editado[R.classe] = true; guardar(); }; }, ls = v => v.split('\n').map(x => x.trim()).filter(Boolean);
-  txt('#nmF', v => { f.frente = v.trim() || f.frente; }); txt('#atv', v => { f.atividades = ls(v); }); txt('#par', v => { f.paral = ls(v); }); txt('#hex', v => { f.he = ls(v); });
+  txt('#nmF', v => { const velho = f.frente, n = v.trim() || velho; f.frente = n;   // as fotos da frente acompanham o nome novo
+    if (n !== velho && !R.frentes.some(x => x.frente === velho)) { const L = E.ft.l.filter(x => x.frente === velho); if (L.length) { L.forEach(x => { x.frente = n; }); gravarFotos(); } } }); txt('#atv', v => { f.atividades = ls(v); }); txt('#par', v => { f.paral = ls(v); }); txt('#hex', v => { f.he = ls(v); });
   const T = $('#tela'), on = (q, fn) => T.querySelectorAll(q).forEach(b => { b.onclick = () => { fn(b.dataset); const y = scrollY; mudou(); scrollTo(0, y); }; });
   on('[data-t]', d => { f.turno = d.t; }); on('[data-ma]', d => { f[d.ma][d.k]++; }); on('[data-me]', d => { if (--f[d.me][d.k] <= 0) delete f[d.me][d.k]; });
   on('[data-novo]', d => { const n = (prompt(d.novo === 'funcoes' ? 'Nome da função:' : 'Nome do equipamento:') || '').trim(); if (n) RDOtxt.soma(f[d.novo], n.charAt(0).toUpperCase() + n.slice(1), 1); });
