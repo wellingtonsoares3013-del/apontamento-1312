@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.9
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.4.0
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.3.9';
+const VERSAO = '0.4.0';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -14,6 +14,7 @@ const I = {
   chuva: '<path d="M7 15a4.5 4.5 0 1 1 1-8.9A5.5 5.5 0 0 1 18.5 8 3.8 3.8 0 0 1 18 15.5"/><path d="M8 18l-1 2.5M12 17l-1 3.5M16 18l-1 2.5"/>',
   lista: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10l1.5 1.5L13 8.5M8.5 15.5l1.5 1.5 3-3"/><path d="M15 11h1.5M15 16.5h1.5"/>',
   rdo: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 15.5h7M9 19h4"/>',
+  grafico: '<path d="M4 20h16"/><path d="M7 20v-6M12 20V5M17 20v-9"/>',
   volta: '<path d="M15 5l-7 7 7 7"/>',
   capacete: '<path d="M3 17h18"/><path d="M5 17v-3a7 7 0 0 1 14 0v3"/><path d="M10 7.5V11M14 7.5V11"/>',
   escudo: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
@@ -41,12 +42,13 @@ const MOD = {
   FROTA: { t: 'Frota', d: 'Mobilização', i: 'frota', u: 'equipamentos', h: '#frota', n: 'EQUIPAMENTOS', de: 'EQUIPAMENTOS' },   // vem junto com Equipamentos
   PLUVIOMETRIA: { t: 'Pluviometria', d: 'Leituras e fotos', i: 'chuva', u: 'pluviometria', n: 'PLUVIOMETRIA' },
   RDO: { t: 'RDO', d: 'Por classificação', i: 'rdo', u: 'rdo', n: 'EFETIVO_GERAL' },
-  RDO_FEITOS: { t: 'RDOs concluídos', d: 'Planejamento', i: 'lista', u: 'rdo', h: '#feitos', n: 'EFETIVO_GERAL' },   // consulta; só as classificações da pessoa
+  PLANEJAMENTO: { t: 'Planejamento', d: 'Números da obra', i: 'grafico', tela: 'plan', n: 'EFETIVO_GERAL' },   // tela desta casca; os RDOs concluídos ficam dentro
+  RDO_FEITOS: { t: 'RDOs concluídos', d: 'Consulta', i: 'lista', u: 'rdo', h: '#feitos', n: 'EFETIVO_GERAL' },   // consulta; só as classificações da pessoa
 };
 const URL_VOLTA = /^m\/(efetivo_geral|efetivo_terc|chamada|equipamentos|pluviometria|rdo)\/index\.html(#[a-z]{0,10})?$/;
 /* conta → marca usada nas filas dos módulos (a mesma da comum/ponte.js) */
 const marcaConta = t => { let a = 0x811c9dc5, b = 5381; for (const c of String(t)) { const n = c.codePointAt(0); a = Math.imul(a ^ n, 16777619); b = (Math.imul(b, 33) + n) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA', 'HORIMETROS', 'RDO_FEITOS'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
+const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA', 'HORIMETROS', 'RDO_FEITOS', 'PLANEJAMENTO'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
 const PERFIL_NOME = { ADMIN: 'Administrador', APONTADOR: 'Apontador', EXTERNO: 'Apontador externo', ENGENHARIA: 'Engenharia' };
 const CLASSE_NOME = { 'CIVIL': 'Civil', 'HIDROMECÂNICO': 'Hidromecânico', 'ELÉTRICA': 'Elétrica', 'APOIO A OBRA': 'Apoio à Obra' };
 const FUNCOES = ['APONTADOR', 'ENCARREGADO', 'ENGENHEIRO', 'TÉCNICO', 'ADMINISTRATIVO', 'PLANEJAMENTO', 'ABASTECEDOR', 'OUTRA'];
@@ -116,12 +118,12 @@ function desenhar() {
   const f = document.querySelector('[autofocus]'); if (f) f.focus();
 }
 function desenharPill() {
-  const p = $('pill'); const dentro = E.usuario && ['inicio', 'adm', 'config', 'log', 'semanal', 'perfil'].indexOf(E.tela) >= 0;
+  const p = $('pill'); const dentro = E.usuario && ['inicio', 'adm', 'config', 'log', 'semanal', 'perfil', 'plan'].indexOf(E.tela) >= 0;
   if (!dentro) { p.hidden = true; return; }
   const itens = [['inicio', 'casa', 'Início']];
   if (ehAdmin()) itens.push(['adm', 'escudo', 'Admin']);
   itens.push(['perfil', 'engr', 'Conta']);
-  const atual = E.tela === 'config' || E.tela === 'log' || E.tela === 'semanal' ? 'adm' : E.tela;
+  const atual = E.tela === 'config' || E.tela === 'log' || E.tela === 'semanal' ? 'adm' : E.tela === 'plan' ? 'inicio' : E.tela;
   p.innerHTML = itens.map(([t, i, n]) => `<button data-a="ir" data-t="${t}" aria-label="${n}" ${atual === t ? 'aria-current="page"' : ''}>${ic(i)}<span>${n}</span></button>`).join('');
   p.hidden = false;
 }
@@ -190,7 +192,7 @@ const TELAS = {
     <button class="btn p" data-a="redefinir">Criar senha nova</button>`,
 
   inicio: () => {
-    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m));
+    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m) && !(m === 'RDO_FEITOS' && temModulo('PLANEJAMENTO')));
     return `${marca()}<div class="topo"><div class="tx"><div class="ola">${saudacao()}, ${esc(primeiro(u.nome))}</div><h1>APONTAMENTO 1312</h1><div class="sub">${esc(hoje())} · ${esc(PERFIL_NOME[u.perfil] || u.perfil)}</div></div>
       <button class="av" data-a="ir" data-t="perfil" aria-label="Sua conta">${esc(iniciais(u.nome))}</button></div>
       ${E.semNet ? `<button class="faixa" data-a="reconectar">${ic('relogio')} ${expiraDe(E.sessao) > Date.now() ? 'Sem internet. Você continua dentro do app; toque para tentar de novo' : 'Sem internet e a sessão venceu. O app abre, mas para enviar será preciso entrar de novo'}</button>` : ''}
@@ -207,6 +209,8 @@ const TELAS = {
     <p style="font-size:13px;color:var(--suave)">Vem preenchido com a semana passada (segunda a domingo). No máximo 62 dias.</p></div>
     <button class="btn p" data-a="sem_pdf">Gerar PDF</button><button class="btn s" data-a="sem_mail">Mandar por e-mail para a lista</button>
     <p class="rodape">O envio automático de segunda às 7h fica em Configurações.</p>`; },
+
+  plan: () => telaPlan(),
 
   perfil: () => { const u = E.usuario; return `${mini('Sua conta', u.email, 'inicio')}
     <div class="c"><div class="li" style="cursor:default"><div class="av2">${esc(iniciais(u.nome))}</div><div class="tx"><b>${esc(u.nome)}</b><span>${esc(u.empresa)} · ${esc(u.funcao)}</span></div><span class="st ok">${esc(PERFIL_NOME[u.perfil] || u.perfil)}</span></div></div>
@@ -294,10 +298,46 @@ function entrou(r) {
   E.sessao = r.sessao; E.usuario = r.usuario; E.semNet = false; gravarLocal(); E.tmp = {}; E.adm = null;
   const v = sessionStorage.getItem('obra1312.voltar'); sessionStorage.removeItem('obra1312.voltar');
   if (v && URL_VOLTA.test(v)) { location.replace(v); return; }   // entrada venceu no meio do módulo: volta para onde estava
-  ir('inicio');
+  ir(voltaPlan() ? 'plan' : 'inicio');
   if (ehAdmin()) { carregarAdm().then(() => { if (E.tela === 'inicio') desenhar(); }); verFrota(); }
 }
 
+/* ------------------------------------------------------------------ Planejamento: números de todos os módulos */
+function voltaPlan() { const v = sessionStorage.getItem('obra1312.plan'); sessionStorage.removeItem('obra1312.plan'); return v === '1' && temModulo('PLANEJAMENTO'); }   // saiu dos RDOs concluídos
+const diaLocal = n => { const d = new Date(); d.setDate(d.getDate() + n); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const PERIODOS = { hoje: ['Hoje', () => [diaLocal(0), diaLocal(0)]], ontem: ['Ontem', () => [diaLocal(-1), diaLocal(-1)]], semana: ['Semana', () => [diaLocal(-((new Date().getDay() + 6) % 7)), diaLocal(0)]], mes: ['Mês', () => [diaLocal(0).slice(0, 8) + '01', diaLocal(0)]], outro: ['Datas', () => [E.tmp.plan.de, E.tmp.plan.ate]] };
+async function buscarPlan() {
+  const p = E.tmp.plan, k = p.de + p.ate; p.r = null; p.erro = ''; if (E.tela === 'plan') desenhar();
+  try { const r = await portal('plan_numeros', { sessao: E.sessao, de: p.de, ate: p.ate }, 120000, 2); if (p.de + p.ate !== k) return; p.r = r; }
+  catch (e) { if (p.de + p.ate !== k) return; p.erro = /ação desconhecida/.test(e.message) ? 'Falta publicar o Portal.gs novo no Google.' : e.message; }
+  if (E.tela === 'plan') desenhar();
+}
+const num = (v, c) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: c || 0 }), brCurto = d => d.slice(8) + '/' + d.slice(5, 7);
+function telaPlan() {
+  const p = E.tmp.plan || (E.tmp.plan = { q: 'hoje', de: diaLocal(0), ate: diaLocal(0) }), r = p.r;
+  if (!r && !p.erro && !p.indo) { p.indo = true; setTimeout(() => buscarPlan().finally(() => { p.indo = false; }), 0); }
+  const topo = `${mini('Planejamento', 'Números da obra', 'inicio')}
+    <div class="abas" role="tablist">${Object.keys(PERIODOS).map(q => `<button role="tab" data-a="plan_q" data-q="${q}" aria-selected="${p.q === q}">${PERIODOS[q][0]}</button>`).join('')}</div>
+    ${p.q === 'outro' ? `<div class="c"><div class="lado"><div class="campo"><label for="pd1">De</label><input id="pd1" type="date" value="${p.de}"></div><div class="campo"><label for="pd2">Até</label><input id="pd2" type="date" value="${p.ate}"></div></div><button class="btn s" data-a="plan_ver">Ver o período</button></div>` : ''}
+    <button class="btn s" data-a="plan_rdos" style="margin-bottom:12px">${ic('lista')} Abrir os RDOs concluídos</button>`;
+  if (p.erro) return `${topo}<div class="c vazio">${esc(p.erro)}</div><button class="btn p" data-a="plan_novo">Tentar de novo</button>`;
+  if (!r) return `${topo}<div class="carregando">Somando os números…</div>`;
+  const um = r.de === r.ate, M = r.m, media = x => x.dias ? num(x.pessoas / x.dias, 1) : '0';
+  const card = (t, i, x, big, leg, lin) => `<div class="c pl"><div class="pl-t">${ic(i)}<b>${esc(t)}</b></div>${x.falta ? `<div class="vazio">${esc(x.falta)}</div>` : `<div class="pl-n"><strong>${big(x)}</strong><span>${esc(leg(x))}</span></div>${lin(x).filter(Boolean).map(l => `<div class="pl-l"><span>${esc(l[0])}</span><b>${esc(l[1])}</b></div>`).join('')}`}</div>`;
+  const pd = (t, x) => card(t, 'gente', x, y => num(y.pds), y => um ? `PD(s) de ${num(y.encarregados)} encarregados na lista` : 'PDs entregues', y => [um ? ['Efetivo apontado', num(y.pessoas) + ' pessoas'] : ['Efetivo médio por dia com PD', media(y)], um ? null : ['Dias com PD', num(y.dias)],
+    ...Object.keys(y.classes).sort().map(c => [CLASSE_NOME[c] || 'Sem classificação', `${num(y.classes[c].pds)} PD · ${num(y.classes[c].pessoas)} ${um ? 'pessoas' : 'pessoas-dia'}`]), ['Pessoas com hora extra', num(y.he)], ['Paralisações', num(y.paral)]]);
+  const L = r.dias, c = (v, d) => v == null ? '–' : num(v, d);
+  return `${topo}<p class="pl-as">${um ? brCurto(r.de) : brCurto(r.de) + ' a ' + brCurto(r.ate)} · números das ${esc(r.as)}</p>
+    <div class="pls">${pd('Efetivo geral', M.geral)}${pd('Efetivo terceirizados', M.terc)}
+    ${card('Presença externa (chamada)', 'lista', M.chamada, x => num(x.presentes), x => um ? 'presentes' : 'presenças', x => [['Faltas', num(x.faltas)], ['Empresas com chamada', num(x.empresas)], um ? null : ['Média por dia com chamada', x.dias ? num(x.presentes / x.dias, 1) : '0']])}
+    ${card('Equipamentos', 'maq', M.equip, x => num(x.maquinas), x => 'máquinas apontadas', x => [um ? null : ['Apontamentos', num(x.apontamentos)], [um ? 'Falta apontar' : 'Dias de máquina sem apontar', num(x.falta_apontar)], ['Horas trabalhadas', num(x.horas, 1) + ' h'], ['Horas paradas', num(x.paradas, 1) + ' h']])}
+    ${card('Abastecimento', 'comb', M.comb, x => num(Object.values(x.litros).reduce((a, b) => a + b, 0), 1), x => 'litros nas máquinas', x => [...Object.keys(x.litros).sort().map(t => [t, num(x.litros[t], 1) + ' L']), ['Máquinas abastecidas', num(x.maquinas)], ['Galão reserva (fora do total)', num(x.galao, 1) + ' L'], ['Sem horímetro', num(x.sem_horimetro)]])}
+    ${card('Frota', 'frota', M.frota, x => num(x.ativas), x => 'máquinas na obra', x => [['Saídas', num(x.saidas)], ['Voltas', num(x.voltas)], ['Equipamentos novos', num(x.novos)], ['Esperando o ADMIN', num(x.pendentes)]])}
+    ${card('Pluviometria', 'chuva', M.chuva, x => x.leituras ? num(x.mm, 1) : '–', x => x.leituras ? 'mm de chuva (média dos pluviômetros)' : 'sem leitura', x => [['Leituras feitas', num(x.leituras) + ' de ' + num(x.esperadas)], um ? null : ['Dias com chuva', num(x.dias_chuva)]])}
+    ${card('RDOs concluídos', 'rdo', M.rdo, x => num(x.concluidos), x => um ? 'no dia' : 'no período', x => Object.keys(x.classes).sort().map(k => [CLASSE_NOME[k] || k, num(x.classes[k])]))}</div>
+    ${!um && L.length ? `<div class="sec">Dia a dia</div><div class="c pl-r"><table class="pl-d"><thead><tr><th>Dia</th><th>PD geral</th><th>Efetivo</th><th>PD terc.</th><th>Efetivo terc.</th><th>Chamada</th><th>Chuva mm</th><th>RDO</th></tr></thead><tbody>${L.map(d => `<tr><td>${brCurto(d.data)}</td><td>${c(d.g)}</td><td>${c(d.g_p)}</td><td>${c(d.t)}</td><td>${c(d.t_p)}</td><td>${c(d.c)}</td><td>${c(d.mm, 1)}</td><td>${c(d.r)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <button class="btn s" data-a="plan_novo">Atualizar</button>`;
+}
 function semanaPassada() { const d = new Date(), f = x => new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), seg = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) - 7); return { de: f(seg), ate: f(new Date(seg.getFullYear(), seg.getMonth(), seg.getDate() + 6)) }; }
 function lerSemana() { const de = val('sd'), ate = val('sa'); if (!de || !ate || ate < de) throw new Error('confira as datas'); E.tmp.sem = { de, ate }; aviso('Montando o relatório. Pode levar até 2 minutos…'); return { sessao: E.sessao, de, ate }; }
 /* ADMIN: fila da frota no início (só conta; a tela é a do módulo) */
@@ -364,7 +404,11 @@ const A = {
     if (senha !== $('rs2').value) throw new Error('as duas senhas não são iguais');
     const r = await portal('redefinir', { email: E.tmp.email, codigo, senha }); aviso(r.msg); ir('entrar');
   }),
-  modulo: el => { const m = MOD[el.dataset.m]; if (!CONFIG.nuvens[m.n]) { aviso('A nuvem de ' + m.t + ' ainda não foi ligada.', true); return; } location.replace('m/' + m.u + '/index.html' + (m.h || '')); },
+  plan_q: el => { const p = E.tmp.plan; p.q = el.dataset.q; [p.de, p.ate] = PERIODOS[p.q][1](); if (p.q === 'outro') desenhar(); else buscarPlan(); },
+  plan_ver: () => { const de = val('pd1'), ate = val('pd2'); if (!de || !ate || ate < de) { aviso('Confira as datas.', true); return; } if ((Date.parse(ate) - Date.parse(de)) / 864e5 > 61) { aviso('No máximo 62 dias.', true); return; } Object.assign(E.tmp.plan, { de, ate }); buscarPlan(); },
+  plan_novo: () => buscarPlan(),
+  plan_rdos: () => { sessionStorage.setItem('obra1312.plan', '1'); location.replace('m/rdo/index.html#feitos'); },
+  modulo: el => { const m = MOD[el.dataset.m]; if (m.tela) { E.tmp.plan = null; ir(m.tela); return; } if (!CONFIG.nuvens[m.n]) { aviso('A nuvem de ' + m.t + ' ainda não foi ligada.', true); return; } location.replace('m/' + m.u + '/index.html' + (m.h || '')); },
   sem_pdf: () => acao(async () => {
     const r = await portal('adm_relatorio_semanal', lerSemana(), 330000, 1), b = Uint8Array.from(atob(r.pdf), c => c.charCodeAt(0)), arq = new File([b], r.nome, { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [arq] }) && /Android|iPhone|iPad/.test(navigator.userAgent)) { try { await navigator.share({ files: [arq] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -427,7 +471,7 @@ document.addEventListener('keydown', ev => {
   const reentrar = sessionStorage.getItem('obra1312.reentrar'); sessionStorage.removeItem('obra1312.reentrar');
   if (!l || (reentrar && navigator.onLine)) { ir('entrar'); if (reentrar) aviso('Entre de novo. O que você fez está guardado.'); return; }
   sessionStorage.removeItem('obra1312.voltar');
-  E.sessao = l.sessao; E.usuario = l.usuario; E.semNet = !navigator.onLine; ir('inicio');   // abre na hora, sem esperar a internet
+  E.sessao = l.sessao; E.usuario = l.usuario; E.semNet = !navigator.onLine; ir(voltaPlan() ? 'plan' : 'inicio');   // abre na hora, sem esperar a internet
   conferirSessao();
 })();
 /* confere no portal se o acesso ainda vale (desativado, mudou ou venceu = volta para entrar). Sem internet, segue com o acesso salvo. */
