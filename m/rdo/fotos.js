@@ -45,20 +45,17 @@ const Fotos = (() => {
     const x = n; poe(`xref\n0 ${pos.length}\n0000000000 65535 f \n${pos.slice(1).map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${pos.length}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
     return new Blob(partes, { type: 'application/pdf' });
   }
-  function baixar(arqs) { arqs.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }, i * 350)); }
   const base = (classe, data) => 'RDO_' + RDOtxt.nome(classe).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '_' + data.split('-').reverse().join('-');
   const arquivos = (tipo, lista, classe, data) => { const n = base(classe, data);
     return tipo === 'pdf' ? [new File([pdf(lista, 'RDO ' + RDOtxt.nome(classe) + ' - ' + data.split('-').reverse().join('/') + ' - ETE Parque Novo Mundo')], n + '_fotos.pdf', { type: 'application/pdf' })]
       : lista.map((b, i) => new File([bytes(b)], `${n}_foto${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' })); };
   /* abre o "compartilhar" do aparelho com os arquivos; se ele não aceita arquivo, baixa. Volta: 'foi', 'baixou' ou '' (cancelou) */
   async function mandar(tipo, lista, classe, data) {
-    const f = arquivos(tipo, lista, classe, data); let pode = false; try { pode = !!(navigator.canShare && navigator.canShare({ files: f })); } catch (e) { /* não aceita */ }
-    if (pode) { try { await navigator.share({ files: f }); return 'foi'; } catch (e) { if (e.name === 'AbortError') return ''; } }
-    baixar(f); return 'baixou';
+    return Entregar(arquivos(tipo, lista, classe, data), { pc: true });
   }
   /* botões iguais no RDO e no arquivo de concluídos */
   const botoes = () => '<div class="dupla"><button class="bt prim" data-mf="pdf">Fotos em arquivo (PDF)</button><button class="bt" data-mf="jpg">Fotos como imagem</button></div><p class="mini">Escolha o WhatsApp na tela que abrir. O PDF chega como documento, sem o WhatsApp piorar as fotos.</p>';
   const ligar = (el, lista, classe, data) => el.querySelectorAll('[data-mf]').forEach(b => { b.onclick = async () => { b.disabled = true;
     try { if (await mandar(b.dataset.mf, lista(), classe, data) === 'baixou') aviso('Arquivo baixado. No WhatsApp, use o clipe › Documento.', 6000); } catch (e) { aviso('Não consegui montar o arquivo das fotos.'); } b.disabled = false; }; });
-  return { preparar, pdf, mandar, baixar, arquivos, botoes, ligar };
+  return { preparar, pdf, mandar, arquivos, botoes, ligar };
 })();

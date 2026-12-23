@@ -1183,13 +1183,7 @@ async function exportarDia() {
     arqs.push(new File([JSON.stringify({ formato: 'PD-BLBW-FOTOS', versao_app: VERSAO, aparelho: E.aparelho, exportado_em: agora, data: E.data, fotos: lista })],
       `FOTOS_${E.data}_${apArquivo()}.json`, { type: 'application/json' }));
   }
-  let ok = false;
-  try { if (navigator.canShare && navigator.canShare({ files: arqs })) { await navigator.share({ files: arqs, title: pk.nome }); ok = true; } }
-  catch (e) { if (e.name === 'AbortError') { aviso('Exportação cancelada'); return; } }
-  if (!ok) for (const arq of arqs) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
+  if (!await Entregar(arqs)) { aviso('Exportação cancelada'); return; }
   for (const p of doDia) { p.exportado_em = agora; await BD.gravar('pds', p); }
   for (const [, f] of fotos) { f.exportada_em = agora; await BD.gravar('fotos', f); }
   for (const r of pk.registro) { r.exportado_em = agora; await BD.gravar('log', r); }

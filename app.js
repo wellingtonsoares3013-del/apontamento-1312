@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.4.0
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.4.1
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.4.0';
+const VERSAO = '0.4.1';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -411,8 +411,7 @@ const A = {
   modulo: el => { const m = MOD[el.dataset.m]; if (m.tela) { E.tmp.plan = null; ir(m.tela); return; } if (!CONFIG.nuvens[m.n]) { aviso('A nuvem de ' + m.t + ' ainda não foi ligada.', true); return; } location.replace('m/' + m.u + '/index.html' + (m.h || '')); },
   sem_pdf: () => acao(async () => {
     const r = await portal('adm_relatorio_semanal', lerSemana(), 330000, 1), b = Uint8Array.from(atob(r.pdf), c => c.charCodeAt(0)), arq = new File([b], r.nome, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [arq] }) && /Android|iPhone|iPad/.test(navigator.userAgent)) { try { await navigator.share({ files: [arq] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = r.nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); aviso(r.avisos ? 'PDF pronto. ' + r.avisos : 'PDF pronto.');
+    const semResposta = r.avisos ? ' ' + r.avisos : ''; aviso('PDF pronto.' + semResposta); if (await Entregar([arq]) === 'baixou') aviso('PDF baixado.' + semResposta);
   }),
   sem_mail: () => acao(async () => { const r = await portal('adm_relatorio_semanal', Object.assign(lerSemana(), { enviar: true }), 330000, 1); aviso('Enviado para ' + r.enviados + ' e-mail(s).' + (r.avisos ? ' ' + r.avisos : '')); }),
   reconectar: () => acao(conferirSessao),

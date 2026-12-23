@@ -844,13 +844,7 @@ async function enviarFolhaPdf() {
     const j = await nuvem('folha', { sessao: sessao(), data: E.data, conferente: E.conferente }, 120000);
     const bytes = Uint8Array.from(atob(j.pdf), ch => ch.charCodeAt(0));
     const arq = new File([bytes], j.nome, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [arq] })) {
-      try { await navigator.share({ files: [arq], title: j.nome, text: `Abastecimento ${br(E.data)} – ${j.n} lançamento(s)` }); }
-      catch (e) { if (e && e.name !== 'AbortError') throw e; }
-    } else {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = j.nome; document.body.appendChild(a); a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); aviso('PDF baixado: ' + j.nome, 3000);
-    }
+    if (await Entregar([arq]) === 'baixou') aviso('PDF baixado: ' + j.nome, 4000);
   } catch (e) { aviso('Não gerou o PDF: ' + e.message, 5000); }
   finally { const b = $('#btPdf'); if (b) { b.disabled = false; b.textContent = '📤 Enviar PDF'; } }
 }
