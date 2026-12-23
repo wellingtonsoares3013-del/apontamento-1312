@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.4
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.5
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.3.4';
+const VERSAO = '0.3.5';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -127,6 +127,11 @@ function desenharPill() {
 const marca = () => `<div class="marca"><img src="logo_consorcio.png" alt="Consórcio Passarelli · Consbem · Engeform · Enfil"></div>`;
 const mini = (titulo, sub, volta) => `<div class="mini-topo"><button class="v" data-a="ir" data-t="${volta}" aria-label="Voltar">${ic('volta')}</button><div><h2>${esc(titulo)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div></div>`;
 const campo = (id, rot, tipo, extra = '') => `<div class="campo"><label for="${id}">${esc(rot)}</label><input id="${id}" type="${tipo}" ${extra}></div>`;
+/* regra da senha: a mesma do Portal.gs (conferirSenhaNova_). A lista fica verde enquanto a pessoa digita */
+const REGRAS_SENHA = [['pelo menos 6 caracteres', s => s.length >= 6], ['uma letra maiúscula', s => /\p{Lu}/u.test(s)], ['um número', s => /\d/.test(s)], ['um caractere especial, como @ # ! %', s => /[^\p{L}\d\s]/u.test(s)]];
+const regrasSenha = id => `<ul class="regras" data-senha="${id}" aria-label="A senha precisa ter">${REGRAS_SENHA.map(([t]) => `<li>${t}</li>`).join('')}</ul>`;
+const senhaOk = s => { const f = REGRAS_SENHA.filter(([, ok]) => !ok(s)).map(([t]) => t); if (f.length) throw new Error('falta na senha: ' + f.join(', ')); };
+document.addEventListener('input', ev => { const ul = document.querySelector(`.regras[data-senha="${ev.target.id}"]`); if (ul) REGRAS_SENHA.forEach(([, ok], i) => ul.children[i].classList.toggle('ok', ok(ev.target.value))); });
 const iniciais = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 const primeiro = n => { const p = String(n || '').split(/\s+/)[0] || ''; return p.charAt(0) + p.slice(1).toLowerCase(); };
 function saudacao() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
@@ -152,7 +157,7 @@ const TELAS = {
     ${campo('ce', 'Empresa', 'text', 'autocapitalize="characters" maxlength="60" placeholder="ex.: PASSARELLI, nome da terceira…"')}
     <div class="campo"><label for="cf">Função</label><select id="cf"><option value="">Escolha…</option>${FUNCOES.map(f => `<option>${f}</option>`).join('')}</select></div>
     ${campo('cm', 'E-mail', 'email', 'autocomplete="email" inputmode="email"')}
-    ${campo('cs', 'Crie uma senha', 'password', 'autocomplete="new-password"')}<p class="dica" style="font-size:12px;color:var(--suave);margin:-6px 2px 12px">Pelo menos 10 caracteres, com letras e números.</p>
+    ${campo('cs', 'Crie uma senha', 'password', 'autocomplete="new-password"')}${regrasSenha('cs')}
     ${campo('cs2', 'Repita a senha', 'password', 'autocomplete="new-password"')}</div>
     <button class="btn p" data-a="cadastro_iniciar">Receber código no e-mail</button>`,
 
@@ -180,7 +185,7 @@ const TELAS = {
   redefinir: () => `${mini('Senha nova', E.tmp.email, 'esqueci')}
     <div class="c"><p style="font-size:14px;color:var(--suave);margin-bottom:12px">${esc(E.tmp.msg || '')}</p>
     ${campo('rc', 'Código de 6 dígitos', 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="cod" autofocus')}
-    ${campo('rs', 'Senha nova', 'password', 'autocomplete="new-password"')}${campo('rs2', 'Repita a senha nova', 'password', 'autocomplete="new-password"')}</div>
+    ${campo('rs', 'Senha nova', 'password', 'autocomplete="new-password"')}${regrasSenha('rs')}${campo('rs2', 'Repita a senha nova', 'password', 'autocomplete="new-password"')}</div>
     <button class="btn p" data-a="redefinir">Criar senha nova</button>`,
 
   inicio: () => {
@@ -333,6 +338,7 @@ const A = {
   cadastro_iniciar: () => acao(async () => {
     const d = { nome: val('cn'), empresa: val('ce'), funcao: val('cf'), email: val('cm'), senha: $('cs').value };
     if (!d.nome || !d.empresa || !d.funcao || !d.email || !d.senha) throw new Error('preencha todos os campos');
+    senhaOk(d.senha);
     if (d.senha !== $('cs2').value) throw new Error('as duas senhas não são iguais');
     const r = await portal('cadastro_iniciar', d);
     ir('codigo', { email: d.email, msg: r.msg, pedido: r.pedido });
@@ -353,6 +359,7 @@ const A = {
   redefinir: () => acao(async () => {
     const codigo = val('rc'), senha = $('rs').value;
     if (!/^\d{6}$/.test(codigo)) throw new Error('o código tem 6 números');
+    senhaOk(senha);
     if (senha !== $('rs2').value) throw new Error('as duas senhas não são iguais');
     const r = await portal('redefinir', { email: E.tmp.email, codigo, senha }); aviso(r.msg); ir('entrar');
   }),
