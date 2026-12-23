@@ -6,7 +6,8 @@
 
 const VERSAO = VERSAO_APP, DATA_VERSAO = 'APONTAMENTO 1312';
 Ponte.exigir('EQUIPAMENTOS', 'ABASTECIMENTO');
-const JORNADA = { inicio: '07:00', termino: '16:24', almoco: 60 };   // padrão combinado (07:00 às 16:24) – almoço [a confirmar]
+const JORNADA = { inicio: '07:00', termino: '16:24', almoco: 60 };   // padrão combinado (07:00 às 16:24)
+const ALMOCO = { inicio: '12:00', termino: '13:00' };   // horário de almoço da obra (confirmado em 23/12/2026)
 const MEIO = { inicio: '07:00', termino: '11:00', almoco: 0 };
 const MOTIVO_QUEBRA = 'MANUTENÇÃO / QUEBRA';
 const SIT = [['TRABALHOU', 'Trabalhou'], ['TRABALHOU COM PARADA', 'Trabalhou com parada'], ['PARADO', 'Parado o dia todo'], ['AUSENTE', 'Ausente (não veio)']];
@@ -30,6 +31,16 @@ const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T
 const min = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : NaN; };
 const horas = (ini, fim, almoco) => { const a = min(ini), b = min(fim); if (isNaN(a) || isNaN(b) || a === b) return 0;
   return Math.max((b > a ? b - a : b + 1440 - a) - (+almoco || 0), 0) / 60; };
+/* almoço em minutos: só o pedaço do horário de almoço em que a máquina estaria trabalhando.
+   07:00–10:00 = 0 · 07:00–16:24 = 60 · parada que já cobre o almoço = 0 (senão descontaria duas vezes) */
+const almocoAuto = r => {
+  const faixa = (ini, fim) => { const a = min(ini), b = min(fim); return isNaN(a) || isNaN(b) || a === b ? null : [a, b > a ? b : b + 1440]; };
+  const junta = (x, y) => { const a = Math.max(x[0], y[0]), b = Math.min(x[1], y[1]); return b > a ? [a, b] : null; }, tam = x => x ? x[1] - x[0] : 0;
+  const w = faixa(r.inicio, r.termino), p = r.situacao === 'TRABALHOU COM PARADA' ? faixa(r.parada_inicio, r.parada_termino) : null, al = faixa(ALMOCO.inicio, ALMOCO.termino);
+  if (!w) return JORNADA.almoco;
+  return [0, 1440].reduce((t, d) => { const x = junta(w, [al[0] + d, al[1] + d]); if (!x) return t;
+    return t + tam(x) - (p ? [0, 1440].reduce((q, k) => q + tam(junta(x, [p[0] + k, p[1] + k])), 0) : 0); }, 0);
+};
 const fmtH = h => (Math.round(h * 100) / 100).toFixed(2).replace('.', ',') + ' h';
 const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
@@ -61,7 +72,7 @@ const sessao = () => (Ponte.usuario() || {}).sessao || '';
 
 async function buscarDados(mostrar) {
   if (!sessao() || E.buscando) return;
-  E.buscando = true; if (['hoje', 'abast'].includes(E.tela)) desenhar();
+  E.buscando = true; if (['hoje', 'abast', 'hor'].includes(E.tela)) desenhar();
   try {
     const j = await nuvem('dados', { sessao: sessao(), data: E.data }, 90000);
     E.dados = { data: j.data, equipamentos: j.equipamentos, galao: j.galao || null, listas: j.listas, motivos: j.motivos, movimentos: j.movimentos || {}, cfg: j.cfg || CFG_PADRAO, lido_em: Date.now() };
@@ -69,11 +80,11 @@ async function buscarDados(mostrar) {
     E.erroNuvem = '';
     if (mostrar) aviso('Lista atualizada da planilha', 2000);
   } catch (e) { E.erroNuvem = e.message; if (mostrar) aviso('Não leu a planilha: ' + e.message, 4000); }
-  finally { E.buscando = false; if (['hoje', 'inicio', 'abast'].includes(E.tela)) desenhar(); }
+  finally { E.buscando = false; if (['hoje', 'inicio', 'abast', 'hor'].includes(E.tela)) desenhar(); }
 }
 
 /* fila: o apontamento fica guardado no celular e sobe quando houver internet (10 s depois, para dar tempo do Desfazer) */
-function agendarEnvio(ms = ESPERA_ENVIO) { Ponte.fila('EQUIPAMENTOS', E.fila.length + E.filaAb.length + Frota.pend()); clearTimeout(E.tEnvio); E.tEnvio = setTimeout(enviarFila, ms); }
+function agendarEnvio(ms = ESPERA_ENVIO) { Ponte.fila('EQUIPAMENTOS', E.fila.length + E.filaAb.length + Frota.pend() + Hor.pend()); clearTimeout(E.tEnvio); E.tEnvio = setTimeout(enviarFila, ms); }
 async function enviarFila() {
   if (E.enviando || !sessao() || navigator.onLine === false) return;
   const prontos = E.fila.filter(r => !r.erro || r.tentar), prontosAb = E.filaAb.filter(r => !r.erro || r.tentar);
@@ -102,7 +113,7 @@ async function enviarFila() {
     const n = E.fila.filter(r => r.erro).length + E.filaAb.filter(r => r.erro).length;
     if (n) aviso(`${n} lançamento(s) não gravaram: veja na lista (vermelho).`, 5000);
   } catch (e) { E.erroNuvem = e.message; }
-  finally { E.enviando = false; if (['hoje', 'inicio', 'abast'].includes(E.tela)) desenhar(); else redesenharFaixa();
+  finally { E.enviando = false; if (['hoje', 'inicio', 'abast', 'hor'].includes(E.tela)) desenhar(); else redesenharFaixa();
     if (!E.erroNuvem && E.fila.concat(E.filaAb).some(r => !r.erro)) agendarEnvio(); }   // gravou durante o envio: não espera a próxima rodada
 }
 function marcarGravado(r, res) {
@@ -130,7 +141,7 @@ function desenhar() {
   document.body.classList.toggle('modo-rel', E.tela === 'relatorio');
   document.body.classList.toggle('modo-folha', E.tela === 'folha');
   ({ login: Ponte.entrar, hoje: telaHoje, apontar: telaApontar, config: telaConfig, todos: telaRepetirTodos, relatorio: telaRelatorio,
-    frota: Frota.tela, abast: telaAbast, abastecer: telaAbastecer, folha: telaFolha })[E.tela]();
+    frota: Frota.tela, hor: Hor.tela, abast: telaAbast, abastecer: telaAbastecer, folha: telaFolha })[E.tela]();
 }
 const sessaoLocalValida = () => Ponte.vale();
 const soAbast = () => !Ponte.tem('EQUIPAMENTOS');   // 1.4.0: quem só mexe com combustível
@@ -140,13 +151,14 @@ $('#btVoltar').onclick = () => {
     guardarRascunho().catch(() => { /* aparelho sem espaço */ }); aviso('Guardado para continuar depois. Ainda falta GRAVAR.', 4000); }
   if (E.tela === 'frota' && Frota.voltar()) return;
   if (E.tela === 'config') { ir(E.base); return; }
+  if (E.tela === 'apontar' && E.ap && E.ap.hor) { ir('hor'); return; }
   if (VOLTA[E.tela]) ir(VOLTA[E.tela]); else Ponte.casa(); };
 $('#btMenu').onclick = () => { if (sessaoLocalValida()) ir('config'); };
 
 function redesenharFaixa() { const el = $('#faixa'); if (el) el.outerHTML = faixaHtml(); }
 function faixaHtml() {
-  const nf = E.fila.length + E.filaAb.length + Frota.pend(); Ponte.fila('EQUIPAMENTOS', nf);
-  const ne = E.fila.filter(r => r.erro).length + E.filaAb.filter(r => r.erro).length;
+  const nf = E.fila.length + E.filaAb.length + Frota.pend() + Hor.pend(); Ponte.fila('EQUIPAMENTOS', nf);
+  const ne = E.fila.filter(r => r.erro).length + E.filaAb.filter(r => r.erro).length + Hor.ruins();
   let cls = 'OK', t = '☁ Tudo gravado na planilha.';
   if (E.enviando) { cls = 'ATENCAO'; t = '☁ Gravando na planilha…'; }
   else if (ne) { cls = 'BLOQUEIA'; t = `⛔ ${ne} lançamento(s) com erro: toque no cartão vermelho para corrigir.`; }
@@ -163,8 +175,8 @@ function estadoEq(eq) {
   if (h && h.apontada) return h.avisos ? ['aviso', '✓ apontado com aviso'] : ['ok', '✓ apontado' + (h.apontador ? ' por ' + h.apontador : '')];
   const mv = E.dados?.movimentos?.[eq.id]; return ['', 'falta apontar' + (mv ? mv === 'SAIDA' ? ' · saída avisada' : ' · chegada avisada' : '')];
 }
-const opPadrao = eq => (eq.ultimo && eq.ultimo.operador1) || eq.operador || '';
-function podeRepetir(eq) { const u = eq.ultimo; return !!(u && u.encarregado && u.frente && opPadrao(eq) && (!u.situacao || u.situacao.startsWith('TRABALHOU'))); }
+const opPadrao = eq => (eq.ultimo && eq.ultimo.operador1) || eq.ult_operador || eq.operador || '';
+function podeRepetir(eq) { const u = eq.ultimo; return !!(u && u.encarregado && u.frente && (!u.situacao || u.situacao.startsWith('TRABALHOU'))); }
 
 function telaHoje() {
   $('#titulo').textContent = 'Equipamentos – ' + br(E.data); $('#subtitulo').textContent = (E.usuario?.nome || '') + ' · v' + VERSAO;
@@ -211,14 +223,14 @@ function telaHoje() {
     <div class="versao">v${VERSAO} – ${DATA_VERSAO}${d.lido_em ? ' · planilha lida às ' + new Date(d.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}</div>`;
   $('#inData').onchange = trocarDia;
   $('#btLer').onclick = () => buscarDados(true);
-  const bt = $('#btTodos'); if (bt) bt.onclick = () => { E.repIds = null; E.repParte = ''; ir('todos'); };
+  const bt = $('#btTodos'); if (bt) bt.onclick = () => { E.repIds = null; ir('todos'); };
   const brl = $('#btRel'); if (brl) brl.onclick = () => ir('relatorio');
   $('#inBusca').oninput = ev => { E.filtro.busca = ev.target.value; const p = ev.target.selectionStart; telaHoje(); const i = $('#inBusca'); i.focus(); i.setSelectionRange(p, p); };
   $('#selEnc').onchange = ev => { E.filtro.enc = ev.target.value; telaHoje(); };
   $('#selFr').onchange = ev => { E.filtro.fr = ev.target.value; telaHoje(); };
   $('#selOrd').onchange = ev => { E.ordem = ev.target.value; BD.gravar('cfg', E.ordem, 'ordem'); telaHoje(); };
   document.querySelectorAll('[data-abrir]').forEach(el => el.onclick = () => abrir(el.dataset.abrir));
-  document.querySelectorAll('[data-rep]').forEach(el => el.onclick = ev => { ev.stopPropagation(); E.repIds = [el.dataset.rep]; E.repParte = ''; ir('todos'); });
+  document.querySelectorAll('[data-rep]').forEach(el => el.onclick = ev => { ev.stopPropagation(); E.repIds = [el.dataset.rep]; ir('todos'); });
 }
 function cartao(e, [cls, txt]) {
   if (!cls && rascunhoDe('ap', E.data, e.id)) txt += ' · ✏ começado, falta gravar';
@@ -238,7 +250,6 @@ function selos(e) {
   if (h.situacao !== 'AUSENTE') {
     if (h.parte === 'SIM') out.push('<span class="selo s-ok">📄 parte ✓</span>');
     else if (h.parte === 'NÃO') out.push('<span class="selo s-erro">📄 sem parte</span>');
-    else if (!ehQuinzenal(e)) out.push('<span class="selo s-aviso">📄 parte ?</span>');
   }
   const c = combDe(e);
   if (c && c.abasteceu === 'SIM') out.push(`<span class="selo s-comb">⛽ ${fmtL(c.itens.reduce((a, x) => a + (numBR(x.litros) || 0), 0))}</span>`);
@@ -252,21 +263,21 @@ async function trocarDia(ev) {
 }
 
 /* ------------------------------------------------------------------ Repetir ontem */
-function registroRepetir(e, parte) {
+function registroRepetir(e) {
   const u = e.ultimo;
   return { rid: uid(), data: E.data, id: e.id, situacao: 'TRABALHOU', encarregado: u.encarregado, frente: u.frente,
-    inicio: JORNADA.inicio, termino: JORNADA.termino, almoco: JORNADA.almoco, parada_inicio: '', parada_termino: '', motivo: '',
-    observacao: '', horimetro: '', operador1: opPadrao(e), horas_op1: horas(JORNADA.inicio, JORNADA.termino, JORNADA.almoco), operador2: '', horas_op2: '',
-    parte: ehQuinzenal(e) ? '' : (parte || ''), combustivel: combVazio(),
+    inicio: '', termino: '', almoco: '', parada_inicio: '', parada_termino: '', motivo: '',
+    observacao: '', horimetro: '', operador1: '', horas_op1: '', operador2: '', horas_op2: '',
+    etapa: 'dia', parte: '', combustivel: combVazio(),
     versao_app: VERSAO, substituir: false, uso: { segundos: 1, mudados: 0, repetir: true, avisos: '' } };
 }
-async function repetirOntem(ids, parte) {
+async function repetirOntem(ids) {
   const d = E.dados; if (!d) return;
   const alvo = ids.map(id => d.equipamentos.find(e => e.id === id)).filter(e => e && podeRepetir(e) && !estadoEq(e)[0]);
   const bloqueio = diagnosticoData();
   if (bloqueio) { aviso(bloqueio, 4000); return; }
   if (diasEntre(E.data, hojeISO()) > DIAS_ATRAS_AVISO) { aviso(`Mais de ${DIAS_ATRAS_AVISO} dias para trás: abra o cartão e escreva o motivo na observação.`, 5000); return; }
-  const regs = alvo.map(e => registroRepetir(e, parte));
+  const regs = alvo.map(e => registroRepetir(e));
   for (const r of regs) { E.fila.push(r); await BD.gravar('fila', r, r.rid); }
   mostrarDesfazer(regs, `${regs.length} apontamento(s) repetido(s)`);
   ir('hoje'); agendarEnvio();
@@ -274,18 +285,12 @@ async function repetirOntem(ids, parte) {
 function telaRepetirTodos() {
   $('#titulo').textContent = E.repIds && E.repIds.length === 1 ? 'Repetir ontem – ' + E.repIds[0] : 'Repetir ontem – todos'; $('#subtitulo').textContent = br(E.data);
   const alvo = (E.dados?.equipamentos || []).filter(e => !estadoEq(e)[0] && podeRepetir(e) && (!E.repIds || E.repIds.includes(e.id)));
-  const precisaParte = alvo.some(e => !ehQuinzenal(e));
-  $('#tela').innerHTML = `<div class="card"><p>Vai gravar <b>${alvo.length}</b> equipamento(s) como <b>TRABALHOU</b>, ${JORNADA.inicio}–${JORNADA.termino}
-      (almoço ${JORNADA.almoco} min), no mesmo encarregado e frente do último apontamento:</p>
-    <ul class="lista-enc">${alvo.map(e => `<li><div class="nome">${esc(e.id)} · ${esc(e.maquina)}<div class="info">${esc(e.ultimo.encarregado)} · ${esc(e.ultimo.frente)}${ehQuinzenal(e) ? ' · parte a cada 15 dias' : ''}</div></div></li>`).join('')}</ul></div>
-    ${precisaParte ? `<div class="card"><h3>Parte diária ${alvo.length > 1 ? 'destes equipamentos' : ''}</h3>
-      <div class="sit"><button data-rparte="SIM" class="${E.repParte === 'SIM' ? 'on' : ''}">✅ Peguei${alvo.length > 1 ? ' de todos' : ''}</button>
-        <button data-rparte="NÃO" class="${E.repParte === 'NÃO' ? 'on' : ''}">❌ Não peguei</button></div>
-      <p class="mini">Se só faltou de alguns, grave aqui e depois abra esses e troque para “Não peguei”. Combustível: abra o equipamento.</p></div>` : ''}
+  $('#tela').innerHTML = `<div class="card"><p>Vai gravar <b>${alvo.length}</b> equipamento(s) como <b>TRABALHOU</b>, no mesmo encarregado e frente do último apontamento:</p>
+    <ul class="lista-enc">${alvo.map(e => `<li><div class="nome">${esc(e.id)} · ${esc(e.maquina)}<div class="info">${esc(e.ultimo.encarregado)} · ${esc(e.ultimo.frente)}</div></div></li>`).join('')}</ul></div>
+    <p class="mini">Horímetro, horas, operador e parte diária ficam para a tela Horímetros, no dia seguinte.</p>
     <div class="card"><button class="bt prim grande" id="btConf">Confirmar e gravar ${alvo.length > 1 ? 'os ' + alvo.length : ''}</button>
     <button class="bt grande" id="btCanc" style="margin-top:8px">Cancelar</button></div>`;
-  document.querySelectorAll('[data-rparte]').forEach(b => b.onclick = () => { E.repParte = b.dataset.rparte; telaRepetirTodos(); });
-  $('#btConf').onclick = () => { if (precisaParte && !E.repParte) { aviso('Marque se pegou a parte diária.', 3000); return; } repetirOntem(alvo.map(e => e.id), E.repParte); };
+  $('#btConf').onclick = () => repetirOntem(alvo.map(e => e.id));
   $('#btCanc').onclick = () => ir('hoje');
 }
 function mostrarDesfazer(regs, texto) {
@@ -308,8 +313,8 @@ const chRasc = (t, r) => t + '|' + r.data + '|' + r.id;
 const donoRasc = () => String((E.usuario && (E.usuario.email || E.usuario.nome)) || '');
 let uRasc = '';
 async function guardarRascunho() {
-  for (const [t, x] of [['ap', E.ap], ['ab', E.ab]]) {
-    if (!x || E.tela !== (t === 'ap' ? 'apontar' : 'abastecer') || !x.mudou) continue;
+  for (const [t, x] of [[E.ap && E.ap.hor ? 'aph' : 'ap', E.ap], ['ab', E.ab]]) {
+    if (!x || E.tela !== (t !== 'ab' ? 'apontar' : 'abastecer') || !x.mudou) continue;
     const k = chRasc(t, x.r), v = JSON.stringify([k, x.r, x.foto ? x.foto.hora + x.foto.b64.length : '']); if (v === uRasc) continue; uRasc = v;
     E.rasc[k] = { r: JSON.parse(JSON.stringify(x.r)), foto: x.foto || null, em: Date.now(), dono: donoRasc() };
     await BD.gravar('cfg', E.rasc, 'rascunhos');
@@ -323,9 +328,9 @@ function voltarRascunho(t, x) {   // x = E.ap ou E.ab recém-aberto
   x.foto = g.foto || x.foto; x.mudou = true; x.voltou = true; aviso('Voltou de onde você parou. Confira e grave.', 4000);
 }
 const faixaRasc = x => x.voltou ? '<div class="alerta ATENCAO">✏ Continuando de onde você parou. Falta gravar. <button class="bt peq" data-dorasc="1">Começar do zero</button></div>' : '';
-document.addEventListener('click', ev => { if (!ev.target.closest('[data-dorasc]')) return; const t = E.tela === 'apontar' ? 'ap' : 'ab', x = E[t];
+document.addEventListener('click', ev => { if (!ev.target.closest('[data-dorasc]')) return; const t = E.tela === 'apontar' ? 'ap' : 'ab', x = E[t], h = !!(x && x.hor);
   if (!x || !confirm('Apagar o que você preencheu nesta máquina e começar de novo?')) return;
-  E[t] = null; tirarRascunho(t, x.r); if (t === 'ap') abrir(x.r.id); else abrirAbast(x.r.id, x.de); });
+  E[t] = null; tirarRascunho(h ? 'aph' : t, x.r); if (h) Hor.abrir(x.r.id); else if (t === 'ap') abrir(x.r.id); else abrirAbast(x.r.id, x.de); });
 ['input', 'change', 'click'].forEach(n => document.addEventListener(n, () => setTimeout(() => guardarRascunho().catch(() => { /* aparelho sem espaço */ }), 0)));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') return;
   const a = document.activeElement; if ((E.tela === 'apontar' || E.tela === 'abastecer') && a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'file') a.dispatchEvent(new Event('change', { bubbles: true }));
@@ -353,6 +358,7 @@ function abrir(id) {
   E.ap = { r, eq: e, inicio: Date.now(), base: JSON.stringify(r), mudou: false, foto: naFila?.foto || null, confirmouAvisos: false,
     jaApontado: !!h && !naFila, conflito: !!naFila?.conflito };
   voltarRascunho('ap', E.ap);
+  E.ap.almManual = Number(E.ap.r.almoco) !== almocoAuto(E.ap.r);   // já veio diferente do automático: foi escolha de alguém, não mexe
   ir('apontar');
 }
 /* a OBSERVAÇÕES da planilha tem o prefixo que o próprio app põe (AUSENTE – …): na edição mostra só o texto livre */
@@ -367,62 +373,64 @@ function limparObs(t, motivo) {
 function telaApontar() {
   const { r, eq } = E.ap, u = eq.ultimo, d = E.dados;
   $('#titulo').textContent = eq.id + ' · ' + eq.maquina; $('#subtitulo').textContent = br(r.data) + ' · ' + (E.usuario?.nome || '');
-  const trab = r.situacao === 'TRABALHOU' || r.situacao === 'TRABALHOU COM PARADA';
+  const hor = !!E.ap.hor, trab = (r.situacao === 'TRABALHOU' || r.situacao === 'TRABALHOU COM PARADA') && !(hor && r.sem_trab);   // hor = tela Horímetros (dia seguinte)
   const temPar = r.situacao === 'TRABALHOU COM PARADA' || r.situacao === 'PARADO';
-  const precisaLocal = r.situacao !== 'AUSENTE' && !(r.situacao === 'PARADO' && r.motivo === MOTIVO_QUEBRA);
+  const precisaLocal = !hor && r.situacao !== 'AUSENTE' && !(r.situacao === 'PARADO' && r.motivo === MOTIVO_QUEBRA);
   const hp = r.situacao === 'TRABALHOU COM PARADA' ? horas(r.parada_inicio, r.parada_termino, 0) : 0, h = trab ? Math.max(horas(r.inicio, r.termino, r.almoco) - hp, 0) : 0;
   const fotoTxt = E.ap.foto ? `<img class="foto-prev" src="data:image/jpeg;base64,${E.ap.foto.b64}" alt="foto"><button class="bt peq" id="btTirarFoto2">Tirar outra</button>`
     : r.foto_antiga ? `<p class="mini">Já tem foto na planilha. <a href="#" id="btTirarFoto2">Trocar a foto</a></p>` : '';
-  if (trab && temDoisOp(r)) {   // mudou horário/almoço/parada: o 1º operador fica com o que sobra
+  if (hor && trab && temDoisOp(r)) {   // mudou horário/almoço/parada: o 1º operador fica com o que sobra
     const h2 = +String(r.horas_op2).replace(',', '.') || 0, h1 = +String(r.horas_op1).replace(',', '.') || 0;
     if (h2 > 0 && h - h2 > 0 && Math.abs(h1 + h2 - h) > 0.02) r.horas_op1 = Math.round((h - h2) * 100) / 100;
   }
-  const motivoHtml = temPar ? `<div class="card"><h3>${r.situacao === 'PARADO' ? '2' : '4'}. Motivo da parada</h3>
+  const motivoHtml = temPar ? `<div class="card"><h3>${r.situacao === 'PARADO' ? '2. ' : ''}Motivo da parada</h3>
       <div class="chips">${d.motivos.map(m => `<button data-mot="${esc(m)}" class="${r.motivo === m || (m === 'OUTRO' && r.motivo && !d.motivos.includes(r.motivo)) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div>
       ${r.motivo === 'OUTRO' || (r.motivo && !d.motivos.includes(r.motivo)) ? `<input type="text" id="inMotOutro" maxlength="100" placeholder="Escreva o motivo" value="${esc(r.motivo === 'OUTRO' ? '' : r.motivo)}">` : ''}
       ${r.situacao === 'TRABALHOU COM PARADA' ? `<div class="linha" style="margin-top:6px"><div><label class="campo">Parada – início</label><input type="time" id="inPI" value="${esc(r.parada_inicio)}"></div>
         <div><label class="campo">Parada – término</label><input type="time" id="inPF" value="${esc(r.parada_termino)}"></div></div>
-        <div class="horas">Parado: ${fmtH(hp)}</div>` : `<p class="mini">Parado o dia todo (${JORNADA.inicio}–${JORNADA.termino}).</p>`}</div>` : '';
+        <div class="horas">Parado: ${fmtH(hp)}</div>${hor ? '' : '<p class="mini">Se ainda não souber o horário, deixe em branco e preencha amanhã nos Horímetros.</p>'}` : `<p class="mini">Parado o dia todo (${JORNADA.inicio}–${JORNADA.termino}).</p>`}</div>` : '';
   $('#tela').innerHTML = `
     ${faixaRasc(E.ap)}
     ${E.ap.conflito || E.fila.find(x => x.rid === r.rid && x.erro) ? `<div class="alerta BLOQUEIA">${esc(E.fila.find(x => x.rid === r.rid)?.erro || '')}</div>` : ''}
-    ${E.ap.jaApontado ? `<div class="alerta ATENCAO">Já apontado${eq.hoje.apontador ? ' por ' + esc(eq.hoje.apontador) : ''}. Ao gravar, substitui.</div>` : ''}
+    ${hor ? Hor.cabecalho(r, E.ap) : ''}${E.ap.jaApontado && !hor ? `<div class="alerta ATENCAO">Já apontado${eq.hoje.apontador ? ' por ' + esc(eq.hoje.apontador) : ''}. Ao gravar, substitui.</div>` : ''}
     <div class="card"><div class="s">${esc(eq.empresa)} · ${esc(eq.modelo || '—')} · placa ${esc(eq.placa || '—')} · operador ${esc(eq.operador || '—')}</div>
       <div class="mini">${u ? `Último (${br(u.data)}): ${esc(u.encarregado || '—')} · ${esc(u.frente || u.observacao || '—')}` : 'Sem apontamento anterior'}</div></div>
-    <div class="card"><h3>1. Situação do dia</h3>
-      <div class="sit">${SIT.map(([v, t]) => `<button data-sit="${v}" class="${r.situacao === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-    ${r.situacao !== 'AUSENTE' ? parteHtml(r, eq) : ''}
+    ${hor && r.sem_trab ? '' : `<div class="card"><h3>${hor ? 'Como foi o dia' : '1. Situação do dia'}</h3>
+      <div class="sit">${SIT.filter(([v]) => !hor || v.startsWith('TRABALHOU')).map(([v, t]) => `<button data-sit="${v}" class="${r.situacao === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`}
+    ${hor && trab ? parteHtml(r, eq) : ''}
     ${r.situacao === 'PARADO' ? motivoHtml : ''}
     ${precisaLocal ? `<div class="card"><h3>${r.situacao === 'PARADO' ? '3. Onde está (opcional)' : '2. Encarregado e frente'}</h3>
       ${seletor('enc', 'Encarregado', r.encarregado, eq.top_enc || [], d.listas.encarregados)}
       ${seletor('fr', 'Frente de serviço', r.frente, eq.top_frente || [], d.listas.frentes)}</div>` : ''}
-    ${trab ? `<div class="card"><h3>3. Tempo trabalhado</h3>
+    ${hor && trab ? `<div class="card"><h3>Tempo trabalhado</h3>
       <div class="chips"><button id="btJorn">Jornada normal (${JORNADA.inicio}–${JORNADA.termino})</button><button id="btMeio">Meio período (${MEIO.inicio}–${MEIO.termino})</button></div>
       <div class="linha"><div><label class="campo">Início</label><input type="time" id="inIni" value="${esc(r.inicio)}"></div>
         <div><label class="campo">Término</label><input type="time" id="inFim" value="${esc(r.termino)}"></div>
         <div><label class="campo">Almoço (min)</label><input type="number" id="inAlm" min="0" max="180" step="5" value="${esc(r.almoco)}"></div></div>
+      <p class="mini">${E.ap.almManual ? `Almoço digitado à mão. <a href="#" id="btAlmAuto">Calcular pelo horário (${almocoAuto(r)} min)</a>` : `Almoço calculado pelo horário (${ALMOCO.inicio}–${ALMOCO.termino}). Se foi diferente, digite os minutos.`}</p>
       <div class="horas">Trabalhado: ${fmtH(h)}${hp ? ` <span class="mini">(já descontada a parada de ${fmtH(hp)})</span>` : ''}</div></div>` : ''}
-    ${trab ? operadoresHtml(r, eq, h) : ''}
-    ${r.situacao === 'TRABALHOU COM PARADA' ? motivoHtml : ''}
-    ${r.situacao !== 'AUSENTE' ? `<div class="card"><button class="bt" id="btIrAbast">⛽ Lançar o abastecimento desta máquina</button>${combResumo(eq)}</div>` : ''}
+    ${hor && trab ? operadoresHtml(r, eq, h) : ''}
+    ${trab && r.situacao === 'TRABALHOU COM PARADA' ? motivoHtml : ''}
+    ${hor ? '' : `${r.situacao !== 'AUSENTE' && eq.abastece !== false ? `<div class="card"><button class="bt" id="btIrAbast">⛽ Lançar o abastecimento desta máquina</button>${combResumo(eq)}</div>` : ''}
     <div class="card"><h3>Foto <span class="mini">(opcional – as fotos oficiais seguem no outro app)</span></h3>
       ${fotoTxt || '<button class="bt grande" id="btTirarFoto">📷 Tirar foto</button>'}</div>
-    <div class="card"><h3>Horímetro / km <span class="mini">(opcional)</span></h3>
-      <input type="number" id="inHor" inputmode="decimal" step="0.1" value="${esc(r.horimetro)}"></div>
-    <div class="card"><h3>Observação</h3><textarea id="inObs" maxlength="300" placeholder="texto livre">${esc(r.observacao)}</textarea></div>
+    <div class="card"><h3>Observação</h3><textarea id="inObs" maxlength="300" placeholder="texto livre">${esc(r.observacao)}</textarea></div>${eq.horimetro !== false && trab ? '<p class="mini">Horímetro, horas, operador e parte diária: amanhã, na tela Horímetros.</p>' : ''}`}
     <div id="diag"></div>
     <button class="bt prim grande" id="btGravar">Gravar</button>
     <div class="versao">v${VERSAO}</div>`;
+  const recalc = () => { if (!E.ap.almManual) r.almoco = almocoAuto(r); };
   const muda = () => { E.ap.mudou = JSON.stringify(r) !== E.ap.base; E.ap.confirmouAvisos = false; };
   document.querySelectorAll('[data-sit]').forEach(b => b.onclick = () => { r.situacao = b.dataset.sit; if (r.situacao !== 'TRABALHOU COM PARADA' && r.situacao !== 'PARADO') r.motivo = '';
-    if (r.situacao === 'TRABALHOU COM PARADA' && !r.parada_inicio) { r.parada_inicio = ''; r.parada_termino = ''; } muda(); telaApontar(); });
+    if (r.situacao === 'TRABALHOU COM PARADA' && !r.parada_inicio) { r.parada_inicio = ''; r.parada_termino = ''; } recalc(); muda(); telaApontar(); });
   document.querySelectorAll('[data-mot]').forEach(b => b.onclick = () => { r.motivo = b.dataset.mot; muda(); telaApontar(); });
-  const liga = (id, campo, re) => { const el = $('#' + id); if (el) el.onchange = () => { r[campo] = el.value; muda(); if (re) telaApontar(); }; };
+  const liga = (id, campo, re) => { const el = $('#' + id); if (el) el.onchange = () => { r[campo] = el.value; if (campo === 'almoco') E.ap.almManual = true; else if (re) recalc(); muda(); if (re) telaApontar(); }; };
+  const aa = $('#btAlmAuto'); if (aa) aa.onclick = ev => { ev.preventDefault(); E.ap.almManual = false; recalc(); muda(); telaApontar(); };
   liga('inPI', 'parada_inicio', true); liga('inPF', 'parada_termino', true); liga('inIni', 'inicio', true); liga('inFim', 'termino', true); liga('inAlm', 'almoco', true);
-  liga('inHor', 'horimetro'); liga('inObs', 'observacao');
+  if (hor) Hor.ligar(r, muda);
+  liga('inObs', 'observacao');
   const mo = $('#inMotOutro'); if (mo) mo.onchange = () => { r.motivo = mo.value.trim().toUpperCase() || 'OUTRO'; muda(); };
-  const j = $('#btJorn'); if (j) j.onclick = () => { Object.assign(r, { inicio: JORNADA.inicio, termino: JORNADA.termino, almoco: JORNADA.almoco }); muda(); telaApontar(); };
-  const m = $('#btMeio'); if (m) m.onclick = () => { Object.assign(r, { inicio: MEIO.inicio, termino: MEIO.termino, almoco: MEIO.almoco }); muda(); telaApontar(); };
+  const j = $('#btJorn'); if (j) j.onclick = () => { Object.assign(r, { inicio: JORNADA.inicio, termino: JORNADA.termino, almoco: JORNADA.almoco }); E.ap.almManual = false; recalc(); muda(); telaApontar(); };
+  const m = $('#btMeio'); if (m) m.onclick = () => { Object.assign(r, { inicio: MEIO.inicio, termino: MEIO.termino, almoco: MEIO.almoco }); E.ap.almManual = false; recalc(); muda(); telaApontar(); };
   ['btTirarFoto', 'btTirarFoto2'].forEach(id => { const b = $('#' + id); if (b) b.onclick = ev => { ev.preventDefault(); $('#arqFoto').click(); }; });
   ligarSeletor('enc', v => { r.encarregado = v; muda(); });
   ligarSeletor('fr', v => { r.frente = v; muda(); });
@@ -467,7 +475,7 @@ function combHtml(r, titulo, galao) {   // galao: só "abasteceu", sem horímetr
     ${c.abasteceu && !galao ? '<p class="mini"><a href="#" data-comb="">Limpar (não informar combustível)</a></p>' : ''}</div>`;
 }
 function ligarParteComb(r, muda) {
-  const c = r.combustivel;
+  const c = r.combustivel || combVazio();
   document.querySelectorAll('[data-parte]').forEach(b => b.onclick = () => { const v = b.dataset.parte; r.parte = r.parte === v && ehQuinzenal(E.ap.eq) ? '' : v; muda(); desenhar(); });
   document.querySelectorAll('[data-comb]').forEach(b => b.onclick = ev => { ev.preventDefault(); c.abasteceu = b.dataset.comb;
     if (c.abasteceu === 'SIM' && !c.itens.length) c.itens.push({ tipo: cfg().tipos_comb[0], litros: '', horimetro: r.horimetro || '' });
@@ -553,23 +561,24 @@ $('#arqFoto').onchange = async ev => {
 function diagnosticoData() { if (E.data > hojeISO()) return 'Data futura: não pode apontar.'; return ''; }
 function diagnostico(r, ap) {
   const B = [], A = [];
-  const d = E.dados, L = d.listas, eq = ap.eq;
+  const d = E.dados, L = d.listas, eq = ap.eq, hor = !!ap.hor;
+  if (hor) { Hor.avisosLeitura(r, eq, B, A); if (r.sem_trab) return { B, A }; }
   const trab = r.situacao.startsWith('TRABALHOU'), temPar = r.situacao === 'TRABALHOU COM PARADA' || r.situacao === 'PARADO';
   const dt = diagnosticoData(); if (dt) B.push(dt);
-  if (diasEntre(r.data, hojeISO()) > DIAS_ATRAS_AVISO) { if (!String(r.observacao || '').trim()) B.push(`Data com mais de ${DIAS_ATRAS_AVISO} dias para trás: escreva o motivo na observação.`); else A.push(`Data com mais de ${DIAS_ATRAS_AVISO} dias para trás.`); }
+  if (!hor && diasEntre(r.data, hojeISO()) > DIAS_ATRAS_AVISO) { if (!String(r.observacao || '').trim()) B.push(`Data com mais de ${DIAS_ATRAS_AVISO} dias para trás: escreva o motivo na observação.`); else A.push(`Data com mais de ${DIAS_ATRAS_AVISO} dias para trás.`); }
   if (trab && (!r.encarregado || !r.frente)) B.push('Escolha o encarregado e a frente.');
   if (r.encarregado && !L.encarregados.includes(r.encarregado)) B.push('Encarregado fora da LISTAS: escolha da lista.');
   if (r.frente && !L.frentes.includes(r.frente)) B.push('Frente fora da LISTAS: escolha da lista.');
   if (!L.apontadores.includes(E.usuario.nome)) B.push(`O seu nome (${E.usuario.nome}) não está na LISTAS de APONTADORES: avise o administrador.`);
   const hp = r.situacao === 'TRABALHOU COM PARADA' ? horas(r.parada_inicio, r.parada_termino, 0) : 0, h = trab ? Math.max(horas(r.inicio, r.termino, r.almoco) - hp, 0) : 0;
-  if (trab) {
+  if (hor && trab) {
     if (!r.inicio || !r.termino) B.push('Preencha início e término.');
     else if (min(r.inicio) === min(r.termino)) B.push('Início e término iguais.');
     else if (min(r.termino) < min(r.inicio)) A.push(`Turno da noite: termina no dia seguinte às ${r.termino}.`);
     if (!(h > 0)) B.push(hp ? 'A parada ocupa o dia todo: use “Parado o dia todo”.' : 'TRABALHOU com 0 h: confira os horários e o almoço.');
   }
   if (temPar && !r.motivo) B.push('Escolha o motivo da parada.');
-  if (trab) {
+  if (hor && trab) {
     const opsL = L.operadores || [];
     if (!r.operador1) B.push('Escolha o operador.');
     else if (opsL.length && !opsL.includes(r.operador1)) A.push(`Operador novo (não está na FROTA nem em apontamentos): ${r.operador1}.`);
@@ -584,13 +593,13 @@ function diagnostico(r, ap) {
   }
   if (r.motivo === 'OUTRO') B.push('Escreva o motivo (OUTRO).');
   if (r.situacao === 'TRABALHOU COM PARADA') {
-    if (!r.parada_inicio || !r.parada_termino) B.push('Preencha início e término da parada.');
-    else if (min(r.parada_inicio) === min(r.parada_termino)) B.push('Parada com início e término iguais.');
-    if (min(r.inicio) < min(r.termino) && min(r.parada_inicio) < min(r.parada_termino) && (min(r.parada_inicio) < min(r.inicio) || min(r.parada_termino) > min(r.termino)))
+    if (!r.parada_inicio !== !r.parada_termino || (hor && !r.parada_inicio)) B.push('Preencha início e término da parada.');
+    else if (r.parada_inicio && min(r.parada_inicio) === min(r.parada_termino)) B.push('Parada com início e término iguais.');
+    if (hor && min(r.inicio) < min(r.termino) && min(r.parada_inicio) < min(r.parada_termino) && (min(r.parada_inicio) < min(r.inicio) || min(r.parada_termino) > min(r.termino)))
       A.push(`A parada (${r.parada_inicio}–${r.parada_termino}) fica fora do horário de trabalho (${r.inicio}–${r.termino}).`);
   }
-  if (h > HORAS_AVISO) A.push(`Mais de ${HORAS_AVISO} h trabalhadas (${fmtH(h)}).`);
-  if (r.situacao !== 'AUSENTE' && !ehQuinzenal(eq) && !r.parte) B.push('Marque se pegou a parte diária (Peguei / Não peguei).');
+  if (hor && h > HORAS_AVISO) A.push(`Mais de ${HORAS_AVISO} h trabalhadas (${fmtH(h)}).`);
+  if (hor && !ehQuinzenal(eq) && !r.parte) B.push('Marque se pegou a parte diária (Peguei / Não peguei).');
   const c = r.combustivel || combVazio();   // 1.3.0: o combustível saiu do apontamento (tela ABASTECIMENTO); fica só para registros antigos da fila
   if (r.situacao !== 'AUSENTE' && c.abasteceu === 'SIM') {
     const horAnt = eq.ultimo && eq.ultimo.horimetro !== '' && eq.ultimo.horimetro != null ? +eq.ultimo.horimetro : null;
@@ -603,8 +612,6 @@ function diagnostico(r, ap) {
     });
   }
   if (r.situacao !== 'AUSENTE' && c.abasteceu === 'NÃO' && (!c.motivo || c.motivo === 'OUTRO')) B.push(c.motivo === 'OUTRO' ? 'Escreva o motivo de não ter abastecido (OUTRO).' : 'Escolha o motivo de não ter abastecido.');
-  const hAnt = eq.ultimo && eq.ultimo.horimetro !== '' && eq.ultimo.horimetro != null ? +eq.ultimo.horimetro : null;
-  if (r.horimetro !== '' && r.horimetro != null && hAnt != null && +r.horimetro < hAnt) A.push(`Horímetro/km menor que o último (${hAnt}).`);
   return { B, A };
 }
 
@@ -618,6 +625,7 @@ async function gravar() {
     ap.confirmouAvisos = !B.length; ap.erros = (ap.erros || 0) + B.length;
     box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
   }
+  if (ap.hor) { if (ap.jaApontado && !confirm('Já lançado. Substituir?')) return; await Hor.guardar(r, ap); return; }
   if (ap.jaApontado && !ap.confirmouSubst && !confirm(`Este equipamento já está apontado${ap.eq.hoje.apontador ? ' por ' + ap.eq.hoje.apontador : ''}. Substituir?`)) return;
   const base = JSON.parse(ap.base);
   const mudados = ['situacao', 'encarregado', 'frente', 'inicio', 'termino', 'almoco', 'parada_inicio', 'parada_termino', 'motivo', 'observacao', 'horimetro', 'operador1', 'operador2', 'horas_op2', 'parte'].filter(k => String(base[k] ?? '') !== String(r[k] ?? '')).length + (ap.foto ? 1 : 0)
@@ -627,10 +635,9 @@ async function gravar() {
   delete reg.foto_antiga; delete reg.erro; delete reg.conflito; delete reg.tentar;
   if (reg.situacao !== 'TRABALHOU COM PARADA') { reg.parada_inicio = ''; reg.parada_termino = ''; }
   if (reg.situacao === 'PARADO') { reg.parada_inicio = JORNADA.inicio; reg.parada_termino = JORNADA.termino; }
-  if (!reg.situacao.startsWith('TRABALHOU')) { reg.operador1 = ''; reg.horas_op1 = ''; reg.operador2 = ''; reg.horas_op2 = ''; }
-  else if (!temDoisOp(reg)) { reg.operador2 = ''; reg.horas_op2 = ''; reg.horas_op1 = Math.round(horasDoDia(reg) * 100) / 100; }
-  reg.operador1 = String(reg.operador1 || '').toUpperCase().trim(); reg.operador2 = String(reg.operador2 || '').toUpperCase().trim();
-  if (reg.situacao === 'AUSENTE') reg.parte = '';
+  const jh = ap.eq.hoje && ap.eq.hoje.apontada && ap.eq.hoje.situacao === reg.situacao ? ap.eq.hoje : {};   // etapa do dia: o que já veio dos Horímetros fica (a nuvem também guarda)
+  reg.etapa = 'dia'; ['inicio', 'termino', 'almoco', 'operador1', 'horas_op1', 'operador2', 'horas_op2', 'parte'].forEach(k => { reg[k] = jh[k] ?? ''; });
+  reg.horimetro = ap.eq.hoje ? ap.eq.hoje.horimetro ?? '' : '';
   delete reg.combustivel;   // 1.3.0: abastecimento tem tela própria
   E.fila = E.fila.filter(x => !(x.data === reg.data && x.id === reg.id));
   for (const x of await BD.todos('fila')) if (x.data === reg.data && x.id === reg.id) await BD.apagar('fila', x.rid);
@@ -658,7 +665,7 @@ function telaConfig() {
       <button class="bt grande" id="btSair" style="margin-top:8px">Voltar ao início do app</button></div>
     <div class="versao">v${VERSAO} – ${DATA_VERSAO}</div>`;
   const b2 = $('#btRel2'); if (b2) b2.onclick = () => ir('relatorio');
-  $('#btEnviar').onclick = () => { E.fila.concat(E.filaAb).forEach(r => { if (r.erro) r.tentar = true; }); enviarFila(); aviso('Enviando…', 1500); };
+  $('#btEnviar').onclick = () => { E.fila.concat(E.filaAb).forEach(r => { if (r.erro) r.tentar = true; }); enviarFila(); Hor.enviar(true); aviso('Enviando…', 1500); };
   $('#btSair').onclick = Ponte.casa;
 }
 
@@ -690,7 +697,7 @@ function telaAbast() {
   if (!d) { $('#tela').innerHTML = `<div class="card"><p>${E.buscando ? 'Lendo a planilha…' : 'Sem dados deste dia no celular.'}</p><button class="bt prim grande" id="btLer">Ler a planilha</button></div>${faixaHtml()}`;
     $('#btLer').onclick = () => buscarDados(true); return; }
   const ab = resumoAbast(d), b = norm(E.buscaAb);
-  const lista = d.equipamentos.filter(e => !b || norm([e.id, e.maquina, e.empresa, e.modelo, e.placa, e.operador].join(' ')).includes(b))
+  const lista = d.equipamentos.filter(e => e.abastece !== false || (combDe(e) || {}).abasteceu).filter(e => !b || norm([e.id, e.maquina, e.empresa, e.modelo, e.placa, e.operador].join(' ')).includes(b))
     .sort((a, c) => String(a.maquina).localeCompare(String(c.maquina)) || a.id.localeCompare(c.id, 'pt', { numeric: true }));
   const card = e => { const c = combDe(e);
     const cls = !c || !c.abasteceu ? '' : c.erro ? 'erro' : c.fila ? 'fila' : c.abasteceu === 'SIM' ? 'ok' : 'nao';
@@ -890,7 +897,7 @@ function telaRelatorio() {
 function relCalc(d) {
   const L = d.linhas, lim = d.dias_parte_quinzenal || cfg().dias_parte_quinzenal;
   const faltaAp = L.filter(x => !x.apontada).sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id, 'pt', { numeric: true }));
-  const req = L.filter(x => x.apontada && x.situacao !== 'AUSENTE' && !x.quinzenal);
+  const req = L.filter(x => x.apontada && x.situacao !== 'AUSENTE' && !x.quinzenal && !x.sem_operador);
   const faltaParte = req.filter(x => x.parte !== 'SIM').sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id, 'pt', { numeric: true }));
   const quinz = d.quinzenais.map(q => {
     let st, cls;
@@ -966,14 +973,14 @@ function relHtml(d, R) {
     E.dados = (await BD.ler('dados', E.data)) || null;
     const rs = (await BD.ler('cfg', 'rascunhos')) || {}; E.rasc = Object.fromEntries(Object.entries(rs).filter(([, x]) => x && x.em > Date.now() - 7 * 86400000));
   } catch (e) { aviso('Este navegador não guarda dados: use o Chrome.', 6000); }
-  E.tela = sessaoLocalValida() ? (({ '#abast': 'abast', '#frota': 'frota' })[location.hash] || 'hoje') : 'login';
-  await Frota.iniciar();
+  E.tela = sessaoLocalValida() ? (({ '#abast': 'abast', '#frota': 'frota', '#hor': 'hor' })[location.hash] || 'hoje') : 'login';
+  await Frota.iniciar(); await Hor.iniciar();
   desenhar();
-  if (sessao()) { buscarDados(); enviarFila(); Frota.enviar(); }
+  if (sessao()) { buscarDados(); enviarFila(); Frota.enviar(); Hor.enviar(); }
   Ponte.iniciar();
 })();
-window.addEventListener('online', () => { enviarFila(); Frota.enviar(); });
+window.addEventListener('online', () => { enviarFila(); Frota.enviar(); Hor.enviar(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarFila(); });
-setInterval(() => { if (document.visibilityState === 'visible') { enviarFila(); Frota.enviar(); } }, 120000);
+setInterval(() => { if (document.visibilityState === 'visible') { enviarFila(); Frota.enviar(); Hor.enviar(); } }, 120000);
 window.addEventListener('hashchange', () => location.reload());
-Ponte.antesDeSair = async () => { await enviarFila(); await Frota.enviar(); };   // saiu do módulo antes dos 10 s do Desfazer: sobe na hora
+Ponte.antesDeSair = async () => { await enviarFila(); await Frota.enviar(); await Hor.enviar(); };   // saiu do módulo antes dos 10 s do Desfazer: sobe na hora

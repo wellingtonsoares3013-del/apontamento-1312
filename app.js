@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.2
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.4
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.3.2';
+const VERSAO = '0.3.4';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -36,6 +36,7 @@ const MOD = {
   EFETIVO_TERC: { t: 'Efetivo terceirizados', d: 'PD das terceiras', i: 'gente', u: 'efetivo_terc', n: 'EFETIVO_TERC' },
   CHAMADA: { t: 'Chamada', d: 'Presença do dia', i: 'lista', u: 'chamada', n: 'CHAMADA' },
   EQUIPAMENTOS: { t: 'Equipamentos', d: 'Apontamento diário', i: 'maq', u: 'equipamentos', h: '#hoje', n: 'EQUIPAMENTOS' },
+  HORIMETROS: { t: 'Horímetros', d: 'Horas, operador e parte', i: 'relogio', u: 'equipamentos', h: '#hor', n: 'EQUIPAMENTOS', de: 'EQUIPAMENTOS' },   // dia seguinte, só máquinas com operador
   ABASTECIMENTO: { t: 'Abastecimento', d: 'Combustível e galão', i: 'comb', u: 'equipamentos', h: '#abast', n: 'EQUIPAMENTOS' },
   FROTA: { t: 'Frota', d: 'Mobilização', i: 'frota', u: 'equipamentos', h: '#frota', n: 'EQUIPAMENTOS', de: 'EQUIPAMENTOS' },   // vem junto com Equipamentos
   PLUVIOMETRIA: { t: 'Pluviometria', d: 'Leituras e fotos', i: 'chuva', u: 'pluviometria', n: 'PLUVIOMETRIA' },
@@ -44,7 +45,7 @@ const MOD = {
 const URL_VOLTA = /^m\/(efetivo_geral|efetivo_terc|chamada|equipamentos|pluviometria|rdo)\/index\.html(#[a-z]{0,10})?$/;
 /* conta → marca usada nas filas dos módulos (a mesma da comum/ponte.js) */
 const marcaConta = t => { let a = 0x811c9dc5, b = 5381; for (const c of String(t)) { const n = c.codePointAt(0); a = Math.imul(a ^ n, 16777619); b = (Math.imul(b, 33) + n) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
+const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA', 'HORIMETROS'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
 const PERFIL_NOME = { ADMIN: 'Administrador', APONTADOR: 'Apontador', EXTERNO: 'Apontador externo', ENGENHARIA: 'Engenharia' };
 const CLASSE_NOME = { 'CIVIL': 'Civil', 'HIDROMECÂNICO': 'Hidromecânico', 'ELÉTRICA': 'Elétrica', 'APOIO A OBRA': 'Apoio à Obra' };
 const FUNCOES = ['APONTADOR', 'ENCARREGADO', 'ENGENHEIRO', 'TÉCNICO', 'ADMINISTRATIVO', 'PLANEJAMENTO', 'ABASTECEDOR', 'OUTRA'];
