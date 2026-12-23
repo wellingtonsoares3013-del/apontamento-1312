@@ -2,7 +2,7 @@
    O módulo não tem login próprio: usa a sessão do PORTAL que a casca guardou neste aparelho.
    Quem decide de verdade é a NUVEM do módulo, que confere a sessão no portal a cada pedido; aqui é só a tela. */
 'use strict';
-const VERSAO_APP = '0.4.3';
+const VERSAO_APP = '0.4.4';
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
 const Ponte = (() => {
   const CH = 'obra1312.sessao', DIAS_SEM_INTERNET = 3, RAIZ = '../../index.html';

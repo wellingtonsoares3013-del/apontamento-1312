@@ -133,12 +133,12 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .folha.modelo{font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;color:#000}
 .m-pag{position:absolute;inset:0;z-index:1}
 .m-c{position:absolute;box-sizing:border-box;border:0.6pt solid #000;margin:-0.3pt 0 0 -0.3pt;display:flex;align-items:center;
-  padding:0 3pt;font-size:7.4pt;line-height:8.6pt;overflow:hidden;background:transparent}
-.m-c.tit{background:#808080;color:#fff;font-weight:700;justify-content:center;font-size:6.6pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.m-c.lab,.m-c.cab{background:#d0d0d0;font-weight:700;justify-content:center;text-align:center;font-size:6.6pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.m-c.hora{justify-content:center;font-size:5.6pt}
-.m-c.num{justify-content:center;font-weight:700;font-size:6.6pt}
-.m-c.cen{justify-content:center;text-align:center}
+  padding:0 3pt;font-size:7.4pt;line-height:8.6pt;overflow:hidden;background:#fff}
+.m-c.tit{background:#333;color:#fff;font-weight:700;justify-content:center;padding:0;font-size:7.2pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.m-c.lab,.m-c.cab{background:#e6e6e6;font-weight:700;justify-content:center;text-align:center;padding:0;font-size:7pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.m-c.hora{justify-content:center;font-size:7pt;padding:0}
+.m-c.num{justify-content:center;font-weight:700;font-size:7.6pt}
+.m-c.cen{justify-content:center;text-align:center;font-size:8.2pt}
 .m-c.val{white-space:nowrap}
 .m-c.b{font-weight:700}
 .m-c.pq{font-size:6.4pt;line-height:7pt}
@@ -146,14 +146,14 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .m-c.chuva{background:#e9e9e9;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .m-c.fim{font-size:6.8pt;letter-spacing:.1pt}
 .m-c .cont{font-size:5.8pt;color:#333}
-.m-c.anul{background:linear-gradient(to bottom right,transparent calc(50% - .3pt),#b5b5b5 calc(50% - .3pt),#b5b5b5 calc(50% + .3pt),transparent calc(50% + .3pt))}
+.m-traco{position:absolute;overflow:visible}.m-traco line{stroke:#444;stroke-width:.7}
 .m-c.moldura{border-top:0}
 .m-assl{position:absolute;left:0;right:0;height:14pt}
 .m-ass{position:absolute;top:0;border-top:0.6pt solid #000;text-align:center;font-size:5.6pt;line-height:7pt;padding-top:1pt}
-.m-ass b{font-size:6pt}
-.m-topo{position:absolute;left:21pt;right:21pt;top:8pt;z-index:1;display:flex;justify-content:space-between;font-size:6.2pt;color:#333}
+.m-ass b{font-size:6.6pt}
+.m-topo{position:absolute;left:21pt;right:21pt;top:8pt;z-index:1;display:flex;justify-content:space-between;font-size:6.6pt;color:#000}
 .m-rod{position:absolute;left:21pt;right:21pt;bottom:4pt;z-index:1;display:flex;gap:6pt;align-items:flex-end;border-top:0.6pt solid #000;padding-top:2pt}
-.m-rod-txt{flex:1;font-size:6pt;line-height:7.4pt}
+.m-rod-txt{flex:1;font-size:6.6pt;line-height:8pt}
 .m-qr{width:31pt;height:31pt;flex:0 0 31pt}.m-qr svg{width:100%;height:100%}
 
 /* ---- RDO (relatório com fotos) – layout do 1º modelo */

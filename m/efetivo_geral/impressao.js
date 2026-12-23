@@ -1,5 +1,5 @@
 /* Impressão da Parte Diária – desenho IGUAL aos modelos da obra (DIÁRIA - GERAL, CANINDÉ, CARIOCA),
-   com fundo de segurança, marca d'água, número, código e QR. Usado por app.js (Impressao.folhasPD).
+   com número, código e QR. 0.4.4: papel branco, sem ondas nem microtexto, para escanear limpo. Usado por app.js (Impressao.folhasPD).
    Sem internet: tudo é desenhado aqui (HTML + SVG). Medidas em pt, copiadas dos PDFs dos modelos. */
 'use strict';
 
@@ -38,7 +38,7 @@ const Impressao = (() => {
   const qtd = n => `${n} (${extenso(n)})`;
 
   /* ------------------------------------------------------------ fundo de segurança */
-  /* Fundo: só as ondas claras e o microtexto nas bordas. A marca "gerado por..." fica no RODAPÉ
+  /* Só o RDO com fotos usa. Fundo: só as ondas claras e o microtexto nas bordas. A marca "gerado por..." fica no RODAPÉ
      (pedido do Planejamento: sem texto diagonal no meio da folha). */
   function fundo(p, via, gerado, idPadrao) {
     const micro = esc('PARTE DIÁRIA OBRA 1312 · DOCUMENTO GERADO ELETRONICAMENTE · '.repeat(14));
@@ -71,8 +71,21 @@ const Impressao = (() => {
   const RH = 19, TH = 13, GAP = 6;       // altura da linha, da barra de título e espaço entre blocos
   const CH_LINHA = 112;                  // caracteres por linha de texto (DESCRIÇÃO / OBSERVAÇÕES)
 
+  /* maior letra que cabe na largura (medida na fonte deste aparelho): texto comprido diminui ou vira 2 linhas, em vez de ser cortado */
+  const FONTE = '"Roboto Condensed","Arial Narrow",Arial,sans-serif'; let lapis = null;
+  const LETRA = { val: 8.4, txt: 8.2 };
+  function letra(html, larg, cls) {
+    const c = cls.split(' '), max = LETRA[c[0]]; if (!max) return '';
+    lapis = lapis || document.createElement('canvas').getContext('2d');
+    lapis.font = (c.includes('b') || /<b>/.test(html) ? 'bold ' : '') + '100px ' + FONTE;
+    const em = Math.max(...String(html).split('<br>').map(l => lapis.measureText(l.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, '&')).width)) / 100;
+    const s = em ? Math.floor((larg - 7.5) / em * 10) / 10 : max;
+    return s < 6.4 && c[0] === 'val' ? ';white-space:normal;font-size:6.4pt;line-height:8pt' : `;font-size:${Math.max(4.5, Math.min(max, s))}pt`;   // nome comprido demais: 2 linhas
+  }
   const cel = (x0, x1, y, h, html, cls = '') =>
-    `<div class="m-c ${cls}" style="left:${x0}pt;top:${y}pt;width:${x1 - x0}pt;height:${h}pt">${html}</div>`;
+    `<div class="m-c ${cls}" style="left:${x0}pt;top:${y}pt;width:${x1 - x0}pt;height:${h}pt${letra(html, x1 - x0, cls)}">${html}</div>`;
+  /* linhas em branco: um traço só, inteiro, atravessando o conjunto (antes era um tracejado em cada linha) */
+  const traco = (x0, x1, y, h) => `<svg class="m-traco" style="left:${x0}pt;top:${y}pt;width:${x1 - x0}pt;height:${h}pt" viewBox="0 0 ${x1 - x0} ${h}" aria-hidden="true"><line x1="4" y1="${h - 3}" x2="${x1 - x0 - 4}" y2="3"/></svg>`;
 
   /* quebra texto em linhas de até n caracteres, sem cortar palavra */
   function quebrar(t, n = CH_LINHA) {
@@ -114,10 +127,10 @@ const Impressao = (() => {
     const linhas = [];
     for (let i = 0; i < n; i++) {
       const f = p.frentes[i];
-      linhas.push({ h: RH, desenho: y =>
+      linhas.push({ h: RH, vazias: f ? null : [[102, 287], [328, 431], [472, X1]], desenho: y =>
         cel(82, 102, y, RH, i + 1, 'num') +
         (f ? cel(102, 287, y, RH, `<b>${esc(f.frente)}</b>`, 'val') + cel(328, 431, y, RH, esc(f.inicio || '—'), 'cen') + cel(472, X1, y, RH, esc(f.termino || '—'), 'cen')
-          : cel(102, 287, y, RH, '', 'anul') + cel(328, 431, y, RH, '', 'anul') + cel(472, X1, y, RH, '', 'anul')) });
+          : cel(102, 287, y, RH, '', '') + cel(328, 431, y, RH, '', '') + cel(472, X1, y, RH, '', '')) });
     }
     // rótulos que ocupam a altura do bloco (desenhados por folha, ver 'rotulos')
     return { junto: Math.min(n, 3), linhas, rotulos: (y, h) =>
@@ -139,7 +152,7 @@ const Impressao = (() => {
         usadas++;
       }
     });
-    for (let i = usadas; i < M.ativ; i++) linhas.push({ h: RH, desenho: y => cel(X0, 82, y, RH, '', '') + cel(82, X1, y, RH, '', 'anul') });
+    for (let i = usadas; i < M.ativ; i++) linhas.push({ h: RH, vazias: [[82, X1]], desenho: y => cel(X0, 82, y, RH, '', '') + cel(82, X1, y, RH, '', '') });
     return { junto: 3, linhas };
   }
 
@@ -150,9 +163,9 @@ const Impressao = (() => {
     const n = Math.max(minimo, dados.length);
     for (let i = 0; i < n; i++) {
       const d = dados[i];
-      linhas.push({ h: RH, desenho: y => cel(cols[0][0], cols[0][1], y, RH, i + 1, 'num') + (d
+      linhas.push({ h: RH, vazias: i > dados.length ? [[cols[1][0], X1]] : null, desenho: y => cel(cols[0][0], cols[0][1], y, RH, i + 1, 'num') + (d
         ? cols.slice(1).map((c, k) => cel(c[0], c[1], y, RH, esc(d[k] ?? '') || (c[4] === 'branco' ? '' : '—'), c[3] || 'val')).join('')
-        : (i === dados.length ? cel(cols[1][0], X1, y, RH, `<b>${vazio}</b>`, 'cen fim') : cel(cols[1][0], X1, y, RH, '', 'anul'))) });
+        : (i === dados.length ? cel(cols[1][0], X1, y, RH, `<b>${vazio}</b>`, 'cen fim') : cel(cols[1][0], X1, y, RH, '', ''))) });
     }
     return { junto: 3, linhas };
   }
@@ -163,10 +176,10 @@ const Impressao = (() => {
     const n = Math.max(minimo, dados.length);
     for (let i = 0; i < n; i++) {
       const d = dados[i];
-      linhas.push({ h: RH, periodo: true, desenho: y => cel(X0, 50, y, RH, i + 1, 'num') + (d
+      linhas.push({ h: RH, periodo: true, vazias: i > dados.length ? [[50, 287], [328, 431], [472, X1]] : i === dados.length ? [[328, 431], [472, X1]] : null, desenho: y => cel(X0, 50, y, RH, i + 1, 'num') + (d
         ? cel(50, 82, y, RH, esc(d[0]), 'cen') + cel(82, 287, y, RH, esc(d[1]) || '—', 'val pq') + cel(328, 431, y, RH, esc(d[2]) || '—', 'cen') + cel(472, X1, y, RH, esc(d[3]) || '—', 'cen')
-        : i === dados.length ? cel(50, 287, y, RH, `<b>${vazio}</b>`, 'cen fim') + cel(328, 431, y, RH, '', 'anul') + cel(472, X1, y, RH, '', 'anul')
-          : cel(50, 287, y, RH, '', 'anul') + cel(328, 431, y, RH, '', 'anul') + cel(472, X1, y, RH, '', 'anul')) });
+        : i === dados.length ? cel(50, 287, y, RH, `<b>${vazio}</b>`, 'cen fim') + cel(328, 431, y, RH, '', '') + cel(472, X1, y, RH, '', '')
+          : cel(50, 287, y, RH, '', '') + cel(328, 431, y, RH, '', '') + cel(472, X1, y, RH, '', '')) });
     }
     return { junto: 3, linhas, rotulos: (y, h) => cel(287, 328, y, h, 'HORA DE<br>INÍCIO', 'lab') + cel(431, 472, y, h, 'HORA DE<br>TÉRMINO', 'lab'),
       soLinhasPeriodo: true };
@@ -179,7 +192,7 @@ const Impressao = (() => {
     for (let k = 0; k < ls.length; k += 2) rows.push(ls.slice(k, k + 2));
     if (!rows.length) rows.push(['<b>SEM OBSERVAÇÕES</b>']);
     rows.forEach((par, i) => linhas.push({ h: RH, desenho: y => cel(X0, X1, y, RH, i === 0 && !ls.length ? par[0] : par.map(esc).join('<br>'), 'txt') }));
-    for (let i = rows.length; i < M.obs; i++) linhas.push({ h: RH, desenho: y => cel(X0, X1, y, RH, '', 'anul') });
+    for (let i = rows.length; i < M.obs; i++) linhas.push({ h: RH, vazias: [[X0, X1]], desenho: y => cel(X0, X1, y, RH, '', '') });
     return { junto: 2, linhas };
   }
 
@@ -197,10 +210,14 @@ const Impressao = (() => {
       const hJunto = b.linhas.slice(0, b.junto || 1).reduce((s, l) => s + l.h, 0);
       if (y + hJunto > FUNDO && folhas[folhas.length - 1].length) { folhas.push([]); y = TOPO; }
       let seg = null;   // pedaço do bloco nesta folha (para os rótulos que ocupam várias linhas)
-      const fecha = () => { if (seg && b.rotulos && seg.h) folhas[folhas.length - 1].push(b.rotulos(seg.y, seg.h)); seg = null; };
+      let vz = new Map();   // colunas em branco seguidas nesta folha: chave "x0|x1" -> { y, h }
+      const riscar = manter => { [...vz].forEach(([k, v]) => { if (manter && manter.has(k)) return; const [a, c] = k.split('|').map(Number); folhas[folhas.length - 1].push(traco(a, c, v.y, v.h)); vz.delete(k); }); };
+      const fecha = () => { riscar(); if (seg && b.rotulos && seg.h) folhas[folhas.length - 1].push(b.rotulos(seg.y, seg.h)); seg = null; };
       b.linhas.forEach(l => {
         if (y + l.h > FUNDO) { fecha(); folhas.push([]); y = TOPO; }
         if (b.rotulos && (!b.soLinhasPeriodo || l.periodo)) { if (!seg) seg = { y, h: 0 }; seg.h += l.h; }
+        const ks = new Set((l.vazias || []).map(v => v.join('|'))); riscar(ks);
+        ks.forEach(k => { const v = vz.get(k); if (v) v.h += l.h; else vz.set(k, { y, h: l.h }); });
         folhas[folhas.length - 1].push(l.desenho(y)); y += l.h;
       });
       fecha();
@@ -251,8 +268,7 @@ const Impressao = (() => {
     const folhas = paginar(blocos);
     const total = folhas.length;
     const svgQR = qr(url);
-    const base = 'g' + (p.numero + 'v' + p.versao + 'i' + via).replace(/[^A-Za-z0-9]/g, '');
-    return folhas.map((conteudo, i) => `<section class="folha modelo">${fundo(p, via, gerado, base + 'f' + (i + 1))}
+    return folhas.map((conteudo, i) => `<section class="folha modelo">
       <div class="m-pag">${conteudo.join('')}</div>${rodape(p, i + 1, total, gerado, svgQR, modelo, via)}</section>`).join('');
   }
 
