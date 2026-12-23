@@ -6,6 +6,24 @@ const Feitos = (() => {
   const nomeMes = m => MES[+m.slice(5) - 1] + ' de ' + m.slice(0, 4), semana = d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' });
   const antiga = e => /ação desconhecida/.test(e.message) ? 'A nuvem do Efetivo geral ainda está na versão antiga. Falta publicar o EfetivoGeral.gs novo.' : e.message;
   let vez = 0;
+  /* controle por área: último RDO concluído e os dias que faltam */
+  const dm = d => d.slice(8) + '/' + d.slice(5, 7), dsem = d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  async function lerAreas() {
+    if (S.lendoA) return; S.lendoA = true; S.erroA = ''; if (!S.ar) S.ar = (await G.ler('devendo').catch(() => null)) || null; poeAreas();
+    try { let j, n = 0; do { j = await pedir('rdo_devendo', {}); } while (j.parcial && ++n < 5); delete j.ok; S.ar = j; G.gravar('devendo', j).catch(() => { /* só conforto */ }); }
+    catch (e) { S.erroA = antiga(e); }
+    S.lendoA = false; poeAreas();
+  }
+  const poeAreas = () => { const c = $('#areas'); if (c) c.innerHTML = cartaoAreas(); };   // só este cartão: não apaga o que a pessoa está digitando na procura
+  function cartaoAreas() {
+    const a = S.ar, L = (a ? a.areas : []).slice().sort((x, y) => y.devendo.length - x.devendo.length);
+    if (!a && !S.lendoA && !S.erroA) return '';
+    return `<div class="card" id="cAreas"><h3>Último RDO por área</h3>${S.erroA ? `<div class="alerta ATENCAO">${esc(S.erroA)}${a ? ' Mostrando o que está guardado no aparelho.' : ''}</div>` : ''}${S.lendoA ? '<p class="mini">Conferindo os dias…</p>' : ''}
+      ${L.map(x => { const n = x.devendo.length; return `<div class="ar-l"><div class="ar-t"><b>${esc(RDOtxt.nome(x.classe))}</b><span class="selo ${n ? 'pend' : 'ok'}">${n ? (n === 1 ? 'falta 1 dia' : `faltam ${n} dias`) : x.ultimo ? 'em dia' : 'sem RDO'}</span></div>
+        <div class="mini">${x.ultimo ? `Último: <b>${br(x.ultimo.data)}</b> (${esc(dsem(x.ultimo.data))}) · concluído por ${esc(x.ultimo.nome)}` : 'Nenhum RDO concluído ainda.'}</div>
+        ${n ? `<div class="ar-d">${x.devendo.map(d => `<span title="${d.pds} parte(s) diária(s)">${dm(d.data)} ${esc(dsem(d.data))}</span>`).join('')}</div>` : ''}${x.hoje === 'falta' ? '<div class="mini">O de hoje ainda não foi concluído.</div>' : ''}</div>`; }).join('')}
+      ${a ? `<p class="mini">Falta = dia com parte diária da área e sem RDO concluído. Conta até ontem, desde ${br(a.desde)}.${a.parcial ? ' Ainda lendo dias antigos: abra de novo daqui a pouco.' : ''}</p>` : ''}</div>`;
+  }
   async function ler() {
     const eu = ++vez, k = 'feitos:' + S.mes; S.lendo = true; S.erro = ''; lista();
     try { const j = await pedir('rdo_feitos', { mes: S.mes, busca: S.busca }); delete j.ok; if (eu !== vez) return; S.r = j; if (!S.busca) await G.gravar(k, j); }
@@ -16,7 +34,7 @@ const Feitos = (() => {
     $('#titulo').textContent = 'RDOs concluídos'; $('#subtitulo').textContent = 'Planejamento';
     const r = S.r, mes = S.mes || (r && r.meses[0]) || '', classes = [...new Set((r ? r.itens : []).map(x => x.classe))]; if (!classes.includes(S.classe)) S.classe = '';
     const L = (r ? r.itens : []).filter(x => !S.classe || x.classe === S.classe);
-    $('#tela').innerHTML = `<div class="card"><label class="campo" for="mes">Mês</label><select id="mes" style="width:100%" ${S.busca ? 'disabled' : ''}>${(r && r.meses.length ? r.meses : [mes || iso(new Date()).slice(0, 7)]).map(m => `<option value="${esc(m)}" ${m === mes ? 'selected' : ''}>${esc(nomeMes(m))}</option>`).join('')}</select>
+    $('#tela').innerHTML = `<div id="areas" ${S.busca ? 'hidden' : ''}>${cartaoAreas()}</div><div class="card"><label class="campo" for="mes">Mês</label><select id="mes" style="width:100%" ${S.busca ? 'disabled' : ''}>${(r && r.meses.length ? r.meses : [mes || iso(new Date()).slice(0, 7)]).map(m => `<option value="${esc(m)}" ${m === mes ? 'selected' : ''}>${esc(nomeMes(m))}</option>`).join('')}</select>
         <label class="campo" for="busca">Procurar em todos os meses</label><form id="fb" style="display:flex;gap:8px"><input type="search" id="busca" value="${esc(S.busca)}" maxlength="80" placeholder="ex.: concretagem, guindaste…" style="flex:1;min-width:0"><button class="bt" style="flex:none">Procurar</button></form>
         ${S.busca ? '<button class="bt" id="limpar" style="margin-top:8px;width:100%">Limpar a procura</button>' : ''}</div>
       ${S.erro ? `<div class="alerta ATENCAO">${esc(S.erro)}${r ? ' Mostrando o que está guardado no aparelho.' : ''}</div>` : ''}
@@ -62,5 +80,5 @@ const Feitos = (() => {
     Fotos.ligar($('#tela'), () => itens(a), d.classe, d.data);
   }
   const fechar = () => { if (!S.aberto) return false; S.aberto = null; S.volta(); return true; };
-  return { ler, abrir, fechar, aberto: () => !!S.aberto };
+  return { ler: () => { lerAreas(); return ler(); }, abrir, fechar, aberto: () => !!S.aberto };
 })();
