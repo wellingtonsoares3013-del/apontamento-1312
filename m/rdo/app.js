@@ -1,7 +1,7 @@
 /* RDO por classificação: lê as PDs do dia na nuvem, monta o texto e deixa ajustar. Ajuste aqui não muda a PD nem a planilha. */
 'use strict';
-Ponte.exigir('RDO');
-const PLAN = location.hash === '#feitos' && Ponte.ehAdmin();   // tela do Planejamento: só RDOs concluídos
+Ponte.exigir('RDO', 'RDO_FEITOS');
+const PLAN = Ponte.tem('RDO_FEITOS') && (location.hash === '#feitos' || !Ponte.tem('RDO'));   // tela do Planejamento: só RDOs concluídos
 const $ = s => document.querySelector(s), G = Guarda('rdo');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), br = d => d.split('-').reverse().join('/');

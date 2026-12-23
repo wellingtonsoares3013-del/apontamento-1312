@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.8
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.9
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.3.8';
+const VERSAO = '0.3.9';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -41,7 +41,7 @@ const MOD = {
   FROTA: { t: 'Frota', d: 'Mobilização', i: 'frota', u: 'equipamentos', h: '#frota', n: 'EQUIPAMENTOS', de: 'EQUIPAMENTOS' },   // vem junto com Equipamentos
   PLUVIOMETRIA: { t: 'Pluviometria', d: 'Leituras e fotos', i: 'chuva', u: 'pluviometria', n: 'PLUVIOMETRIA' },
   RDO: { t: 'RDO', d: 'Por classificação', i: 'rdo', u: 'rdo', n: 'EFETIVO_GERAL' },
-  RDO_FEITOS: { t: 'RDOs concluídos', d: 'Planejamento', i: 'lista', u: 'rdo', h: '#feitos', n: 'EFETIVO_GERAL', de: 'RDO', adm: true },   // consulta, só ADMIN
+  RDO_FEITOS: { t: 'RDOs concluídos', d: 'Planejamento', i: 'lista', u: 'rdo', h: '#feitos', n: 'EFETIVO_GERAL' },   // consulta; só as classificações da pessoa
 };
 const URL_VOLTA = /^m\/(efetivo_geral|efetivo_terc|chamada|equipamentos|pluviometria|rdo)\/index\.html(#[a-z]{0,10})?$/;
 /* conta → marca usada nas filas dos módulos (a mesma da comum/ponte.js) */
@@ -190,7 +190,7 @@ const TELAS = {
     <button class="btn p" data-a="redefinir">Criar senha nova</button>`,
 
   inicio: () => {
-    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m) && (!MOD[m].adm || ehAdmin()));
+    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m));
     return `${marca()}<div class="topo"><div class="tx"><div class="ola">${saudacao()}, ${esc(primeiro(u.nome))}</div><h1>APONTAMENTO 1312</h1><div class="sub">${esc(hoje())} · ${esc(PERFIL_NOME[u.perfil] || u.perfil)}</div></div>
       <button class="av" data-a="ir" data-t="perfil" aria-label="Sua conta">${esc(iniciais(u.nome))}</button></div>
       ${E.semNet ? `<button class="faixa" data-a="reconectar">${ic('relogio')} ${expiraDe(E.sessao) > Date.now() ? 'Sem internet. Você continua dentro do app; toque para tentar de novo' : 'Sem internet e a sessão venceu. O app abre, mas para enviar será preciso entrar de novo'}</button>` : ''}
@@ -265,7 +265,7 @@ function desenharFolha() {
     <h3>${esc(u.nome)}</h3><div class="sub">${esc(u.email)} · ${esc(u.empresa)} · ${esc(u.funcao)}<br>Cadastro: ${esc(u.criado || '—')} · Último acesso: ${esc(u.ultimo || '—')} · Entra com: ${esc((u.login || '').toLowerCase())}</div>
     <div class="sec" style="margin-top:4px">Perfil</div><div class="chips">${E.adm.perfis.map(p => chip('perfil', p, PERFIL_NOME[p] || p, ed.perfil === p)).join('')}</div>
     <div class="sec">Módulos que pode usar</div><div class="chips">${E.adm.modulos.map(m => chip('modulos', m, (MOD[m] || {}).t || m, ed.modulos.indexOf(m) >= 0)).join('')}</div>
-    <div class="sec">Classificações ${ed.modulos.indexOf('RDO') >= 0 ? '(obrigatório para RDO)' : '(RDO / engenharia)'}</div><div class="chips">${E.adm.classes.map(c => chip('classes', c, CLASSE_NOME[c] || c, ed.classes.indexOf(c) >= 0)).join('')}</div>
+    <div class="sec">Classificações ${ed.modulos.some(m => /^RDO/.test(m)) ? '(obrigatório para RDO)' : '(RDO / engenharia)'}</div><div class="chips">${E.adm.classes.map(c => chip('classes', c, CLASSE_NOME[c] || c, ed.classes.indexOf(c) >= 0)).join('')}</div>
     <div style="height:16px"></div>
     <button class="btn p" data-a="liberar">${u.status === 'ATIVO' ? 'Salvar acesso' : 'Liberar acesso'}</button>
     ${u.status === 'PENDENTE' ? '<button class="btn r" data-a="recusar">Recusar pedido</button>' : ''}
