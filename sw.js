@@ -1,6 +1,6 @@
 /* Cache do app (só arquivos do próprio app; nada da nuvem). TODA publicação nova: subir a versão aqui.
    Abre primeiro do celular (não trava com sinal fraco). config.js é atualizado por trás, para a próxima abertura. */
-const CACHE = 'obra1312-v0.4.2';
+const CACHE = 'obra1312-v0.4.3';
 const ARQ = ['./', 'index.html', 'estilo.css', 'app.js', 'config.js', 'manifest.json',
   'logo_consorcio.png', 'icone-192.png', 'icone-512.png', 'comum/base.css', 'comum/entregar.js', 'comum/guarda.js', 'comum/ponte.js',
   'comum/simples.css', 'comum/tema.css', 'm/chamada/app.js', 'm/chamada/estilo.css', 'm/chamada/index.html', 'm/efetivo_geral/app.js',

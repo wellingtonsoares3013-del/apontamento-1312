@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.4.2
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.4.3
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.4.2';
+const VERSAO = '0.4.3';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }

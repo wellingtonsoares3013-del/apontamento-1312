@@ -45,6 +45,7 @@ textarea{min-height:90px;resize:vertical}
 .pessoa .nm{flex:1;min-width:0}
 .pessoa .nm b{display:block;font-size:14.5px;line-height:1.2;overflow-wrap:anywhere}
 .pessoa .nm small{color:var(--cinza);font-size:12.5px}
+.pessoa .fn-pes{display:block;width:100%;max-width:340px;margin-top:6px;font-size:14px;padding:6px 8px} .pessoa .fn-pes.falta{border:2px solid var(--verm)!important}
 .pessoa.faltou .nm b{text-decoration:line-through;color:var(--cinza)}
 .pessoa.faltou{background:var(--fundo)}
 .chip{min-width:44px;height:40px;border-radius:10px;border:2px solid var(--azul2);background:var(--card);color:var(--azul);font-weight:800}

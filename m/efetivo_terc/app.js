@@ -395,7 +395,7 @@ function equipeBase(enc, data) {
     const c = E.cad.get(norm(q.nome));
     if (!c && !q.pendente_cadastro) { sairam.push(q.nome); return; }   // não está mais como admitido na Base
     if (c?.demissao && c.demissao <= data) { sairam.push(q.nome); return; }
-    lista.push({ nome: c?.nome || q.nome, funcao: c?.funcao || q.funcao, matricula: c?.matricula || q.matricula || '', frente: fr(q.frente_n) });
+    lista.push({ nome: c?.nome || q.nome, funcao: funcaoCerta(q.nome, c, q.funcao), matricula: c?.matricula || q.matricula || '', frente: fr(q.frente_n) });
   });
   const tem = new Set(lista.map(x => norm(x.nome)));
   const fora = pl.filter(x => !tem.has(norm(x.nome))); fora.forEach(x => tem.add(norm(x.nome)));
@@ -411,7 +411,7 @@ function prelistaPlanilha(enc) {
   // sem Base Geral: última equipe do encarregado na planilha de PD
   const u = acharPorNome(L.ultimos, enc);
   return (u?.equipe || []).filter(x => norm(x.nome) !== norm(enc) && (!E.listas?.lgpd?.so_ativos || E.cad.has(norm(x.nome))))
-    .map(x => { const c = E.cad.get(norm(x.nome)); return { nome: c?.nome || x.nome, funcao: c?.funcao || x.funcao, matricula: c?.matricula || '', frente: x.frente }; });
+    .map(x => { const c = E.cad.get(norm(x.nome)); return { nome: c?.nome || x.nome, funcao: funcaoCerta(x.nome, c, x.funcao), matricula: c?.matricula || '', frente: x.frente }; });
 }
 const statusDia = (nome, data) => (E.listas?.status_dia?.[data] || {})[norm(nome)] || '';
 
@@ -595,6 +595,29 @@ function passoCabecalho(el) {
 /* Em que frente da PD a pessoa da pré-lista entra:
    1) a frente da Base Geral, se ela está nesta PD; 2) a frente em que estava na última PD do encarregado;
    3) a 1ª frente. (Na Base a frente nem sempre bate com a PD: ninguém fica de fora por isso.) */
+/* 0.4.3: quem não tem cadastro recebe a função aqui, para sair certa na parte diária e no RDO.
+   A coluna FUNÇÃO da planilha é fórmula: lá só muda quando a pessoa for cadastrada na Base. */
+const temFuncao = f => { const n = norm(f); return !!n && !/NAO LOCALIZADO|^#|^SEM FUNCAO$/.test(n); };
+function funcaoCerta(nome, c, veio) {
+  if (temFuncao(c?.funcao)) return c.funcao;
+  if (temFuncao(veio)) return veio;
+  if (c) return '';
+  const k = norm(nome); let u = null;   // já escolhida antes neste aparelho
+  E.pds.forEach(p => { const q = (p.equipe || []).find(y => norm(y.nome) === k && temFuncao(y.funcao)); if (q && (!u || p.data > u.data)) u = { data: p.data, funcao: q.funcao }; });
+  return u ? u.funcao : '';
+}
+const funcoesDaBase = () => { const v = new Map(); E.cad.forEach(x => { if (temFuncao(x.funcao) && !v.has(norm(x.funcao))) v.set(norm(x.funcao), x.funcao.trim()); }); return [...v.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')); };
+function escolheFuncao(q) {
+  if (!q || temFuncao(E.cad.get(norm(q.nome))?.funcao)) return '';
+  const L = funcoesDaBase(), at = temFuncao(q.funcao) ? q.funcao : ''; if (at && !L.some(f => norm(f) === norm(at))) L.unshift(at);
+  return `<select class="fn-pes ${at ? '' : 'falta'}" aria-label="Função de ${esc(q.nome)}"><option value="">Escolha a função…</option>${L.map(f => `<option ${norm(f) === norm(at) ? 'selected' : ''}>${esc(f)}</option>`).join('')}<option value="__outra">Outra função (escrever)</option></select>`;
+}
+function porFuncao(nome, v) {
+  if (v === '__outra') { v = (prompt('Função de ' + nome + ':') || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60); if (!temFuncao(v)) { desenhar(); return; } v = funcoesDaBase().find(f => norm(f) === norm(v)) || v; }
+  E.pd.equipe.forEach(q => { if (norm(q.nome) === norm(nome)) q.funcao = v; });   // vale para todas as frentes da pessoa
+  mudou(); desenhar();
+}
+
 function frenteAlvo(x, p) {
   const porNome = nome => p.frentes.find(f => norm(f.frente) === norm(nome))?.n;
   const u = ultimaNoApp(p.encarregado, p.data) ? null : acharPorNome(E.listas?.ultimos, p.encarregado);
@@ -612,7 +635,7 @@ function iniciarFrentes(p) {
     if (p.equipe.some(q => norm(q.nome) === norm(x.nome) && (!base.app || q.frente_n === alvo))) return;
     if (!STATUS_OK.has(norm(statusDia(x.nome, p.data)))) return;
     const c = E.cad.get(norm(x.nome));
-    p.equipe.push({ nome: c?.nome || x.nome, funcao: c?.funcao || x.funcao || '', matricula: c?.matricula || x.matricula || '', frente_n: alvo, obs: '', origem: 'pré-lista', pendente_cadastro: !c });
+    p.equipe.push({ nome: c?.nome || x.nome, funcao: funcaoCerta(x.nome, c, x.funcao), matricula: c?.matricula || x.matricula || '', frente_n: alvo, obs: '', origem: 'pré-lista', pendente_cadastro: !c });
   });
 }
 
@@ -640,11 +663,11 @@ function passoEfetivo(el) {
     const m = marcadoAqui(x.nome); const st = statusDia(x.nome, p.data); const of = outraFrente(x.nome); const op = emOutraPD(x.nome);
     return `<div class="pessoa ${m ? '' : 'faltou'}" data-i="${i}">
       <input type="checkbox" class="ck" ${m ? 'checked' : ''} aria-label="Trabalhou">
-      <div class="nm"><b>${esc(x.nome)}</b><small>${esc(x.funcao || '')}${x.matricula ? ' · mat. ' + esc(x.matricula) : ''}
+      <div class="nm"><b>${esc(x.nome)}</b><small>${escolheFuncao(m) ? '' : esc(temFuncao(x.funcao) ? x.funcao : 'sem função')}${x.matricula ? ' · mat. ' + esc(x.matricula) : ''}
         ${!STATUS_OK.has(norm(st)) ? ` <span class="tag">${esc(st)} na lista de presença</span>` : ''}
         ${of.length ? ` <span class="tag azul">também em ${of.join(', ')}</span>` : ''}
         ${op.length ? ` <span class="tag">na PD de ${esc(op.join(', '))}</span>` : ''}
-        ${m?.pendente_cadastro ? ' <span class="tag">PENDENTE DE CADASTRO</span>' : ''}</small></div>
+        ${m?.pendente_cadastro ? ' <span class="tag">PENDENTE DE CADASTRO</span>' : ''}</small>${escolheFuncao(m)}</div>
       ${m ? `<button class="tog emp ${norm(m.obs) === OBS_HE ? 'on' : ''}" data-acao="emp" type="button" title="Hora extra">HE</button>` : ''}
     </div>`;
   };
@@ -673,7 +696,8 @@ function passoEfetivo(el) {
     const ck = row.querySelector('.ck');
     const alterna = () => { if (marcadoAqui(x.nome)) desmarcar(x, f); else marcar(x, f); };
     ck.onclick = ev => { ev.preventDefault(); alterna(); };
-    row.querySelector('.nm').onclick = alterna;
+    row.querySelector('.nm').onclick = ev => { if (!ev.target.closest('.fn-pes')) alterna(); };
+    const sf = row.querySelector('.fn-pes'); if (sf) sf.onchange = () => porFuncao(x.nome, sf.value);
     const emp = row.querySelector('[data-acao=emp]');
     if (emp) emp.onclick = () => { const m = marcadoAqui(x.nome); m.obs = norm(m.obs) === OBS_HE ? '' : OBS_HE; mudou(); desenhar(); };
   });
@@ -703,7 +727,7 @@ function marcar(x, f, obs = '', emLote = false) {
   if (op.length && !emLote && !confirm(`${x.nome} já está na PD de ${op.join(', ')} neste dia. Marcar aqui também? (vai para conferência)`)) { desenhar(); return false; }
   p.desmarcados = p.desmarcados.filter(d => !(norm(d.nome) === norm(x.nome) && d.frente === norm(f.frente)));
   if (!p.equipe.some(q => norm(q.nome) === norm(x.nome) && q.frente_n === f.n))
-    p.equipe.push({ nome: c?.nome || x.nome, funcao: c?.funcao || x.funcao || '', matricula: c?.matricula || x.matricula || '', frente_n: f.n, obs, origem: 'marcado', pendente_cadastro: !c, status_lista: stRuim ? st : '' });
+    p.equipe.push({ nome: c?.nome || x.nome, funcao: funcaoCerta(x.nome, c, x.funcao), matricula: c?.matricula || x.matricula || '', frente_n: f.n, obs, origem: 'marcado', pendente_cadastro: !c, status_lista: stRuim ? st : '' });
   if (!emLote) { mudou(); desenhar(); }
   return true;
 }
@@ -738,7 +762,7 @@ function mostrarBusca(f) {
     if (marcar(x, f, emp ? OBS_HE : '')) aviso(`${x.nome} incluído na F${f.n}`);
   });
   ul.querySelector('li[data-novo]').onclick = () => {
-    if (!confirm('Esta pessoa não está na Base como admitida sem demissão. Na planilha ela daria “NÃO LOCALIZADO” até ser cadastrada. Incluir mesmo assim?')) return;
+    if (!confirm('Esta pessoa não está na Base como admitida sem demissão. Na planilha ela daria “NÃO LOCALIZADO” até ser cadastrada. Incluir mesmo assim? Depois escolha a função dela na lista.')) return;
     const nome = E.buscaPessoa.trim().toUpperCase(); const emp = $('#ckEmp').checked; E.buscaPessoa = '';
     marcar({ nome, funcao: '' }, f, emp ? OBS_HE : '');
   };
@@ -1038,6 +1062,7 @@ function conferir(p) {
     if (norm(x.nome) === norm(p.encarregado)) al.push([B, `${x.nome} é o encarregado: não entra na equipe (já conta na coluna ENCARREGADO). Desmarque.`]);
     if (!p.frentes.some(f => f.n === x.frente_n)) al.push([B, `${x.nome}: frente ${x.frente_n} não existe`]);
     if (x.pendente_cadastro || !E.cad.has(norm(x.nome))) al.push([A, `${x.nome}: PENDENTE DE CADASTRO (daria NÃO LOCALIZADO)`]);
+    if (!E.cad.has(norm(x.nome)) && !temFuncao(x.funcao)) al.push([E.tela === 'pd' ? B : A, `${x.nome}: escolha a função no Efetivo`]);   // só trava quem está preenchendo, não a Conferência
     if (x.status_lista) al.push([A, `${x.nome}: ${x.status_lista} na lista de presença, marcado como trabalhando`]);
     if (!vistos.has(norm(x.nome))) { vistos.add(norm(x.nome)); const op = emOutraPD(x.nome, p); if (op.length) al.push([A, `${x.nome} também na PD de ${op.join(', ')}`]); }
   });
