@@ -1,8 +1,8 @@
-/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.7
+/* APONTAMENTO 1312 – casca: login, cadastro, início por permissão e Admin.        versão 0.3.8
    Fala só com o PORTAL (CONFIG.portal_url). Nenhuma senha fica guardada no celular:
    guarda só a sessão assinada (vence no fim do dia) e os dados públicos da pessoa. */
 'use strict';
-const VERSAO = '0.3.7';
+const VERSAO = '0.3.8';
 const CHAVE_LOCAL = 'obra1312.sessao';
 const DIAS_SEM_INTERNET = 3;   // depois que a sessão vence, ainda abre SEM INTERNET por estes dias (não envia nada sem entrar de novo)
 if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('o app não abre dentro de outro site'); }
@@ -41,11 +41,12 @@ const MOD = {
   FROTA: { t: 'Frota', d: 'Mobilização', i: 'frota', u: 'equipamentos', h: '#frota', n: 'EQUIPAMENTOS', de: 'EQUIPAMENTOS' },   // vem junto com Equipamentos
   PLUVIOMETRIA: { t: 'Pluviometria', d: 'Leituras e fotos', i: 'chuva', u: 'pluviometria', n: 'PLUVIOMETRIA' },
   RDO: { t: 'RDO', d: 'Por classificação', i: 'rdo', u: 'rdo', n: 'EFETIVO_GERAL' },
+  RDO_FEITOS: { t: 'RDOs concluídos', d: 'Planejamento', i: 'lista', u: 'rdo', h: '#feitos', n: 'EFETIVO_GERAL', de: 'RDO', adm: true },   // consulta, só ADMIN
 };
 const URL_VOLTA = /^m\/(efetivo_geral|efetivo_terc|chamada|equipamentos|pluviometria|rdo)\/index\.html(#[a-z]{0,10})?$/;
 /* conta → marca usada nas filas dos módulos (a mesma da comum/ponte.js) */
 const marcaConta = t => { let a = 0x811c9dc5, b = 5381; for (const c of String(t)) { const n = c.codePointAt(0); a = Math.imul(a ^ n, 16777619); b = (Math.imul(b, 33) + n) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA', 'HORIMETROS'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
+const naFila = m => E.usuario && MOD[m] && !['ABASTECIMENTO', 'FROTA', 'HORIMETROS', 'RDO_FEITOS'].includes(m) ? Number(localStorage.getItem('obra1312.fila.' + m + '.' + marcaConta(String(E.usuario.email).toLowerCase()))) || 0 : 0;
 const PERFIL_NOME = { ADMIN: 'Administrador', APONTADOR: 'Apontador', EXTERNO: 'Apontador externo', ENGENHARIA: 'Engenharia' };
 const CLASSE_NOME = { 'CIVIL': 'Civil', 'HIDROMECÂNICO': 'Hidromecânico', 'ELÉTRICA': 'Elétrica', 'APOIO A OBRA': 'Apoio à Obra' };
 const FUNCOES = ['APONTADOR', 'ENCARREGADO', 'ENGENHEIRO', 'TÉCNICO', 'ADMINISTRATIVO', 'PLANEJAMENTO', 'ABASTECEDOR', 'OUTRA'];
@@ -189,7 +190,7 @@ const TELAS = {
     <button class="btn p" data-a="redefinir">Criar senha nova</button>`,
 
   inicio: () => {
-    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m));
+    const u = E.usuario; const lib = Object.keys(MOD).filter(m => temModulo(MOD[m].de || m) && (!MOD[m].adm || ehAdmin()));
     return `${marca()}<div class="topo"><div class="tx"><div class="ola">${saudacao()}, ${esc(primeiro(u.nome))}</div><h1>APONTAMENTO 1312</h1><div class="sub">${esc(hoje())} · ${esc(PERFIL_NOME[u.perfil] || u.perfil)}</div></div>
       <button class="av" data-a="ir" data-t="perfil" aria-label="Sua conta">${esc(iniciais(u.nome))}</button></div>
       ${E.semNet ? `<button class="faixa" data-a="reconectar">${ic('relogio')} ${expiraDe(E.sessao) > Date.now() ? 'Sem internet. Você continua dentro do app; toque para tentar de novo' : 'Sem internet e a sessão venceu. O app abre, mas para enviar será preciso entrar de novo'}</button>` : ''}

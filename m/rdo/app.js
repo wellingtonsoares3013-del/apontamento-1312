@@ -1,16 +1,17 @@
 /* RDO por classificação: lê as PDs do dia na nuvem, monta o texto e deixa ajustar. Ajuste aqui não muda a PD nem a planilha. */
 'use strict';
 Ponte.exigir('RDO');
+const PLAN = location.hash === '#feitos' && Ponte.ehAdmin();   // tela do Planejamento: só RDOs concluídos
 const $ = s => document.querySelector(s), G = Guarda('rdo');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), br = d => d.split('-').reverse().join('/');
-const E = { data: iso(new Date()), d: null, R: [], classe: '', ed: -1, lendo: false, erro: '', editado: {}, op: { resumo: false, enc: false, alfa: false, he: false }, fila: [] };
+const E = { data: iso(new Date()), d: null, R: [], classe: '', ed: -1, lendo: false, erro: '', editado: {}, op: { resumo: false, enc: false, alfa: false, he: false }, fila: [], conc: [], ft: { l: [], tirar: [] }, okTxt: '' };
 let tA; const aviso = (m, ms = 3000) => { const a = $('#aviso'); a.textContent = m; a.hidden = false; clearTimeout(tA); tA = setTimeout(() => { a.hidden = true; }, ms); };
 const atual = () => E.R.find(x => x.classe === E.classe) || E.R[0];
 const guardar = () => G.gravar('ed:' + E.data, { R: E.R, editado: E.editado, base: E.base }).catch(() => aviso('O aparelho está sem espaço para guardar'));
 const mudou = () => { E.editado[atual().classe] = true; guardar(); desenhar(); };
 
-async function trocarDia(data) { E.data = data; E.d = (await G.ler('dia:' + data)) || null; E.ed = -1; E.erro = ''; await montar(); desenhar(); ler(); }
+async function trocarDia(data) { E.data = data; E.okTxt = ''; E.d = (await G.ler('dia:' + data)) || null; E.ed = -1; E.erro = ''; await montar(); await lerFotos(); desenhar(); ler(); }
 async function montar(refazer) {
   if (!E.d) { E.R = []; return; }
   const novo = RDOtxt.montar(E.d.pds), base = JSON.stringify(E.d.pds.map(p => [p.encarregado, p.salvo_em])), g = refazer ? null : await G.ler('ed:' + E.data);
@@ -21,11 +22,42 @@ async function montar(refazer) {
 }
 async function ler() {
   if (E.lendo) return; const data = E.data; E.lendo = true; desenhar();
-  try { const j = await Ponte.pedir(CONFIG.nuvens.EFETIVO_GERAL, 'rdo_dia', { data }, 120000); delete j.ok; await G.gravar('dia:' + data, j); if (E.data === data) { E.d = j; E.erro = ''; if (E.ed < 0) await montar(); } }
+  try { const j = await Ponte.pedir(CONFIG.nuvens.EFETIVO_GERAL, 'rdo_dia', { data }, 120000); delete j.ok; await G.gravar('dia:' + data, j); if (E.data === data) { E.d = j; E.erro = ''; if (E.ed < 0) { await montar(); if (atual() && E.ftDe !== chFt(atual().classe)) await lerFotos(); } } }
   catch (e) { E.erro = e.message; }
   E.lendo = false; if (E.data !== data) return ler(); if (E.ed < 0) desenhar();
 }
+/* fotos de cada RDO (dia + classificação), guardadas no aparelho até concluir */
+const chFt = c => 'ft:' + E.data + '|' + c;
+async function lerFotos() { const R = atual(); E.ft = { l: [], tirar: [] }; E.ftDe = ''; if (!R) return; const k = chFt(R.classe), g = await G.ler(k); if (atual() === R && chFt(R.classe) === k && g) E.ft = g; E.ftDe = k; }
+const gravarFotos = () => G.gravar(E.ftDe, E.ft).catch(() => aviso('O aparelho está sem espaço para guardar as fotos', 5000));
+const concDe = c => (E.d?.concluidos || []).find(x => x.classe === c), pendente = c => E.conc.find(x => x.data === E.data && x.classe === c);
+function mandarTexto(t) { return navigator.share ? navigator.share({ text: t }).then(() => true, e => { if (e.name !== 'AbortError') aviso('Não abriu o WhatsApp: use Copiar.'); return false; }) : (window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener'), Promise.resolve(true)); }
+function cartaoFotos() {
+  const f = E.ft.l;
+  return `<div class="card"><h3>Fotos${f.length ? ' (' + f.length + ')' : ''}</h3>${f.length ? `<div class="ft-gr">${f.map((x, i) => `<div class="ft-i"><img src="data:image/jpeg;base64,${x.b64}" alt="Foto ${i + 1}"><button data-tf="${i}" aria-label="Tirar a foto ${i + 1}">✕</button></div>`).join('')}</div>` : ''}
+    <div class="dupla" style="margin-bottom:10px"><button class="bt" id="cam">Tirar foto</button><button class="bt" id="gal">Galeria</button></div>
+    ${f.length ? Fotos.botoes() : '<p class="mini">As fotos ficam junto com o RDO concluído e podem ir para o WhatsApp.</p>'}</div>`;
+}
+function cartaoConcluir(R, t) {
+  const c = concDe(R.classe), q = pendente(R.classe), novas = E.ft.l.filter(x => !x.up).length + E.ft.tirar.length, igual = c && c.texto === t && !novas;
+  if (E.d && !E.d.concluidos) return '<div class="alerta ATENCAO">Para concluir o RDO, falta publicar o EfetivoGeral.gs novo no Google.</div>';
+  return `<div class="card" id="cConc"><h3>Conclusão</h3>
+    ${c ? `<div class="alerta OK">✓ RDO concluído por ${esc(c.nome)} em ${esc(c.quando)}${c.versao > 1 ? ' · versão ' + c.versao : ''}</div><button class="bt" id="verC" style="width:100%">Ver o RDO concluído</button>` : ''}
+    ${q ? (q.erro ? `<div class="alerta BLOQUEIA">Não foi concluído: ${esc(q.erro)}</div><div class="dupla"><button class="bt" id="desC">Deixar como está</button><button class="bt prim" id="subC">${q.conflito ? 'Concluir a minha' : 'Tentar de novo'}</button></div>`
+      : `<div class="alerta ATENCAO">${E.subindoConc ? esc(E.subindoConc) : 'Conclusão guardada no aparelho. Sobe sozinha quando a internet voltar.'}</div>`)
+    : igual ? '' : `${c ? '<p class="mini">O que está na tela é diferente do que foi concluído. Se esta é a certa, confira e conclua de novo: fica como nova versão.</p>' : ''}
+      <label class="ok-l"><input type="checkbox" id="okC" ${E.okTxt === R.classe + t ? 'checked' : ''}><span>Conferi as frentes, a mão de obra, os equipamentos e as fotos deste RDO.</span></label>
+      <button class="bt prim grande" id="concl" ${E.okTxt === R.classe + t ? '' : 'disabled'}>${c ? 'Concluir de novo' : 'Concluir RDO'}</button>`}</div>`;
+}
+async function concluir(R, t, falta) {
+  if (falta && !confirm(`Ainda faltam ${falta} PD(s) desta classificação. Concluir mesmo assim?`)) return;
+  const c = concDe(R.classe);
+  E.conc = E.conc.filter(x => !(x.data === E.data && x.classe === R.classe));
+  E.conc.push({ rid: novoId(), data: E.data, classe: R.classe, texto: t, base: c ? c.versao : 0, faltam: falta || 0, fotos: E.ft.l.filter(x => !x.up).map(x => x.rid), tirar: E.ft.tirar.slice(), ft: E.ftDe });
+  await G.gravar('conc', E.conc); E.editado[R.classe] = true; guardar(); E.okTxt = ''; desenhar(); subir();   // o que foi concluído fica congelado neste aparelho
+}
 function desenhar() {
+  if (PLAN || Feitos.aberto()) return;
   const R = atual(); $('#titulo').textContent = R ? 'RDO ' + RDOtxt.nome(R.classe) : 'RDO por classificação'; $('#subtitulo').textContent = br(E.data);
   if (R && E.ed >= 0 && R.frentes[E.ed]) return editar(R, R.frentes[E.ed]);
   const env = c => (E.d?.enviados || []).filter(x => x.classe === c).slice(-1)[0], falta = R && E.d.sem_pd ? E.d.sem_pd[R.classe] : 0;
@@ -33,7 +65,7 @@ function desenhar() {
   $('#tela').innerHTML = `<div class="card"><label class="campo" for="dia">Dia</label><input type="date" id="dia" value="${E.data}" max="${iso(new Date())}">
       ${E.lendo ? '<p class="mini">Lendo as PDs do dia…</p>' : E.erro ? `<p class="mini">${esc(E.erro)}${E.d ? '. Mostrando o que está guardado no aparelho.' : ''} <a href="#" id="denovo">Tentar de novo</a></p>` : ''}</div>
     ${!R ? (E.lendo ? '' : `<div class="card vazio"><b>${E.d ? 'Nenhuma PD deste dia nas suas classificações.' : 'Ainda sem dados deste dia.'}</b></div>`) : `
-    ${E.R.length > 1 ? `<div class="abas-classe" role="tablist">${E.R.map(x => `<button role="tab" data-c="${esc(x.classe)}" aria-selected="${x === R}">${esc(RDOtxt.nome(x.classe))}<small>${x.frentes.length} frente(s)${E.editado[x.classe] ? ' · ajustado' : ''}</small></button>`).join('')}</div>` : ''}
+    ${E.R.length > 1 ? `<div class="abas-classe" role="tablist">${E.R.map(x => `<button role="tab" data-c="${esc(x.classe)}" aria-selected="${x === R}">${esc(RDOtxt.nome(x.classe))}<small>${x.frentes.length} frente(s)${concDe(x.classe) ? ' · concluído ✓' : E.editado[x.classe] ? ' · ajustado' : ''}</small></button>`).join('')}</div>` : ''}
     ${falta ? `<div class="alerta ATENCAO">Faltam ${falta} PD(s) desta classificação. O RDO só tem o que já foi enviado.</div>` : ''}
     ${E.velho && E.editado[R.classe] ? '<div class="alerta ATENCAO">Chegou PD nova depois do seu ajuste. Para incluir, use “Refazer do zero”.</div>' : ''}
     ${R.avisos.length ? `<details class="card"><summary><b>Conferir (${R.avisos.length})</b> · não sai no texto</summary><ul>${R.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>` : ''}
@@ -42,29 +74,68 @@ function desenhar() {
       <div class="rdo-txt" id="txt">${esc(RDOtxt.texto(R, E.data, E.op))}</div>
       <div class="dupla"><button class="bt" id="copiar">Copiar</button><button class="bt prim" id="zap">WhatsApp</button></div>
       <p class="mini">${env(R.classe) ? `Último enviado: ${esc(env(R.classe).quando)} por ${esc(env(R.classe).nome)}` : 'Ainda não enviado.'}${E.fila.length ? ` · ${E.fila.length} cópia(s) esperando internet` : ''}</p>
-      ${E.editado[R.classe] ? '<button class="bt" id="refazer">Refazer do zero (perde os ajustes)</button>' : ''}</div>`}
+      ${E.editado[R.classe] ? '<button class="bt" id="refazer">Refazer do zero (perde os ajustes)</button>' : ''}</div>
+    ${cartaoFotos()}${cartaoConcluir(R, RDOtxt.texto(R, E.data, E.op))}`}
     <div class="versao">versão ${VERSAO_APP}</div>`;
   const T = $('#tela'), on = (q, fn) => T.querySelectorAll(q).forEach(b => { b.onclick = ev => { ev.preventDefault(); fn(b); }; });
   $('#dia').onchange = e => { if (e.target.value) trocarDia(e.target.value); };
-  on('#denovo', ler); on('[data-c]', b => { E.classe = b.dataset.c; desenhar(); }); on('[data-f]', b => { E.ed = +b.dataset.f; desenhar(); window.scrollTo(0, 0); });
+  on('#denovo', ler); on('[data-c]', async b => { E.classe = b.dataset.c; await lerFotos(); desenhar(); }); on('[data-f]', b => { E.ed = +b.dataset.f; desenhar(); window.scrollTo(0, 0); });
   on('[data-op]', b => { E.op[b.dataset.op] = !E.op[b.dataset.op]; G.gravar('op', E.op); desenhar(); });
   on('#refazer', async () => { if (!confirm('Voltar ao texto das PDs e perder os ajustes desta classificação?')) return; const c = R.classe; E.R = E.R.map(x => x.classe === c ? RDOtxt.montar(E.d.pds).find(n => n.classe === c) : x).filter(Boolean); delete E.editado[c]; E.velho = false; E.base = JSON.stringify(E.d.pds.map(p => [p.encarregado, p.salvo_em])); await guardar(); desenhar(); });
   on('#copiar', async () => { const t = RDOtxt.texto(R, E.data, E.op); try { await navigator.clipboard.writeText(t); aviso('Texto copiado.'); registrar(R.classe, t); } catch (e) { aviso('Não consegui copiar: segure o texto e copie.'); } });
-  on('#zap', async () => { const t = RDOtxt.texto(R, E.data, E.op);
-    try { if (navigator.share) await navigator.share({ text: t }); else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener'); registrar(R.classe, t); } catch (e) { if (e.name !== 'AbortError') aviso('Não abriu o WhatsApp: use Copiar.'); } });
+  on('#zap', async () => { const t = RDOtxt.texto(R, E.data, E.op); if (await mandarTexto(t)) registrar(R.classe, t); });
+  if (!R) return; const t = RDOtxt.texto(R, E.data, E.op);
+  on('#cam', () => $('#arqCam').click()); on('#gal', () => $('#arqGal').click()); Fotos.ligar(T, () => E.ft.l.map(x => x.b64), R.classe, E.data);
+  on('[data-tf]', async b => { const x = E.ft.l[+b.dataset.tf]; if (!confirm('Tirar esta foto do RDO?')) return; E.ft.l = E.ft.l.filter(y => y !== x); if (x.up) E.ft.tirar.push(x.rid); await gravarFotos(); desenhar(); });
+  if ($('#okC')) $('#okC').onchange = e => { E.okTxt = e.target.checked ? R.classe + t : ''; $('#concl').disabled = !e.target.checked; };
+  on('#concl', () => concluir(R, t, falta)); on('#verC', () => Feitos.abrir(concDe(R.classe), () => { desenhar(); }));
+  on('#desC', async () => { E.conc = E.conc.filter(x => x !== pendente(R.classe)); await G.gravar('conc', E.conc); subir(); desenhar(); });
+  on('#subC', async () => { const q = pendente(R.classe); if (!q) return; if (q.conflito) { const c = concDe(R.classe); q.base = c ? c.versao : 0; } q.erro = ''; q.conflito = false; await G.gravar('conc', E.conc); desenhar(); subir(); });
 }
 /* guarda na nuvem (RDO_ENVIADOS) o texto que saiu */
 async function registrar(classe, texto) {
   if (E.fila.some(x => x.texto === texto && x.data === E.data) || (E.ultimo === E.data + texto)) return;
   E.ultimo = E.data + texto; E.fila.push({ data: E.data, classe, texto }); await G.gravar('fila', E.fila); subir();
 }
-let subindo = false;
+let subindo = false, repetir = false;
 async function subir() {
-  if (subindo) return; subindo = true;
+  if (subindo) { repetir = true; return; } subindo = true; repetir = false;
   try { while (E.fila.length) { const x = E.fila[0]; try { await Ponte.pedir(CONFIG.nuvens.EFETIVO_GERAL, 'rdo_guardar', x); } catch (e) { if (e.codigo !== 'permissao' && e.message !== 'RDO inválido') throw e; aviso('A nuvem recusou guardar: ' + e.message); }
-    E.fila.shift(); await G.gravar('fila', E.fila); if (E.d && x.data === E.data) (E.d.enviados = E.d.enviados || []).push({ classe: x.classe, quando: 'agora', nome: Ponte.usuario().nome }); } } catch (e) { /* fica na fila */ }
-  subindo = false; Ponte.fila('RDO', E.fila.length); if (E.ed < 0) desenhar();
+    E.fila.shift(); await G.gravar('fila', E.fila); if (E.d && x.data === E.data) (E.d.enviados = E.d.enviados || []).push({ classe: x.classe, quando: 'agora', nome: Ponte.usuario().nome }); } await subirConc(); } catch (e) { /* fica na fila */ }
+  subindo = false; E.subindoConc = ''; Ponte.fila('RDO', E.fila.length + E.conc.length); if (repetir) return subir(); if (E.ed < 0) desenhar();
 }
+/* conclusão: primeiro as fotos, uma por vez; depois o texto. Repetir é seguro (cada foto e cada conclusão tem código próprio) */
+async function subirConc() {
+  const N = CONFIG.nuvens.EFETIVO_GERAL, mostra = m => { E.subindoConc = m; if (E.ed < 0) desenhar(); };
+  for (const q of E.conc.filter(x => !x.erro)) {
+    try {
+      const g = (await G.ler(q.ft)) || { l: [], tirar: [] }, F = g.l.filter(x => q.fotos.includes(x.rid)); q.no = q.no || [];
+      for (const [i, x] of F.entries()) { if (q.no.includes(x.rid)) continue; mostra(`Mandando a foto ${i + 1} de ${F.length}…`); await Ponte.pedir(N, 'rdo_foto', { data: q.data, classe: q.classe, rid: x.rid, b64: x.b64 }, 120000); q.no.push(x.rid); await G.gravar('conc', E.conc); }
+      mostra('Concluindo…');
+      const j = await Ponte.pedir(N, 'rdo_concluir', { rid: q.rid, data: q.data, classe: q.classe, texto: q.texto, base: q.base, faltam: q.faltam, fotos: F.map(x => x.rid), tirar: q.tirar }, 120000);
+      E.conc = E.conc.filter(x => x !== q); await G.gravar('conc', E.conc);
+      const h = E.ftDe === q.ft ? E.ft : (await G.ler(q.ft)) || g; h.l.forEach(x => { if (q.fotos.includes(x.rid)) x.up = true; }); h.tirar = h.tirar.filter(x => !q.tirar.includes(x)); await G.gravar(q.ft, h);
+      const c = Object.assign({}, j.concluido, { texto: q.texto }), poe = d => { if (d) d.concluidos = (d.concluidos || []).filter(x => x.classe !== c.classe).concat(c); };
+      if (E.data === q.data) { poe(E.d); if (E.d) await G.gravar('dia:' + q.data, E.d); } else { const d = await G.ler('dia:' + q.data); if (d) { poe(d); await G.gravar('dia:' + q.data, d); } }
+      aviso('RDO concluído ✓');
+    } catch (e) {
+      if (['cheio', 'ocupado', 'rede', 'offline', 'sessao', 'config'].includes(e.codigo)) throw e;   // tenta de novo depois
+      if (e.codigo === 'falta_foto' && !q.refez) { q.refez = true; q.no = []; await G.gravar('conc', E.conc); return subirConc(); }
+      if (!e.nossa && !e.codigo) console.error(e);
+      q.erro = /ação desconhecida/.test(e.message) ? 'falta publicar o EfetivoGeral.gs novo no Google' : e.message; q.conflito = e.codigo === 'conflito'; await G.gravar('conc', E.conc); if (q.conflito && E.data === q.data) ler();
+    }
+  }
+}
+async function receberFotos(ev) {
+  const L = [...(ev.target.files || [])], k = E.ftDe, R = atual(); ev.target.value = ''; if (!L.length || !R || !k) return;
+  const cabe = 30 - E.ft.l.length; let ruins = 0; if (L.length > cabe) aviso('No máximo 30 fotos por RDO.', 5000);
+  for (const [i, f] of L.slice(0, Math.max(0, cabe)).entries()) { aviso(`Preparando foto ${i + 1} de ${Math.min(L.length, cabe)}…`, 20000); let b64; try { b64 = await Fotos.preparar(f); } catch (e) { ruins++; continue; }
+    const x = { rid: novoId(), b64 }; if (E.ftDe === k) { E.ft.l.push(x); await gravarFotos(); } else { const g = (await G.ler(k)) || { l: [], tirar: [] }; g.l.push(x); await G.gravar(k, g); } }
+  aviso(ruins ? ruins + ' arquivo(s) não abriram como foto.' : 'Fotos prontas.', ruins ? 5000 : 1500); if (E.ed < 0) desenhar();
+}
+$('#arqCam').onchange = $('#arqGal').onchange = receberFotos;
+/* fotos com mais de 30 dias, já fora da fila, saem do aparelho */
+async function faxina() { const lim = iso(new Date(Date.now() - 30 * 864e5)); for (const k of await G.chaves()) if (/^ft:/.test(k) && k.slice(3, 13) < lim && !E.conc.some(x => x.ft === k)) await G.apagar(k); }
 function editar(R, f) {
   const outras = R.frentes.map((x, i) => [x, i]).filter(([x]) => x !== f);
   const linhas = (m, g) => Object.keys(m).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(k => `<div class="qt"><span class="nm">${esc(k)}</span>
@@ -89,10 +160,10 @@ function editar(R, f) {
     RDOtxt.soma(R.frentes[+s.value][g], k, q); f[g][k] -= q; if (!f[g][k]) delete f[g][k]; mudou(); }; });
   $('#pronto').onclick = () => { E.ed = -1; desenhar(); window.scrollTo(0, 0); };
 }
-$('#btVoltar').onclick = () => { if (E.ed >= 0) { E.ed = -1; desenhar(); } else Ponte.casa(); };
+$('#btVoltar').onclick = () => { if (Feitos.fechar()) return; if (E.ed >= 0) { E.ed = -1; desenhar(); } else Ponte.casa(); };
 (async () => {
-  try { Object.assign(E.op, (await G.ler('op')) || {}); E.fila = (await G.ler('fila')) || []; } catch (e) { aviso('Este navegador não guarda dados: use o Chrome.', 6000); }
-  Ponte.iniciar(); await trocarDia(E.data); subir();
+  try { Object.assign(E.op, (await G.ler('op')) || {}); E.fila = (await G.ler('fila')) || []; E.conc = (await G.ler('conc')) || []; } catch (e) { aviso('Este navegador não guarda dados: use o Chrome.', 6000); }
+  Ponte.iniciar(); if (PLAN) { Feitos.ler(); subir(); return; } await trocarDia(E.data); subir(); faxina().catch(() => { /* na próxima */ });
 })();
-window.addEventListener('online', () => { subir(); ler(); });
+window.addEventListener('online', () => { subir(); if (!PLAN) ler(); });
 Ponte.antesDeSair = subir;
