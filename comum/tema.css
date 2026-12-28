@@ -31,6 +31,7 @@ input,select,textarea{background:var(--card);color:var(--texto);border-radius:12
 .rdo-txt{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Consolas,monospace;background:var(--fundo);border-radius:12px;padding:12px;margin:10px 0}
 .qt{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--linha)}.qt .nm{flex:1;min-width:0;font-weight:600}
 .qt button{min-width:44px;height:44px;border-radius:12px;border:1px solid var(--linha);background:var(--card);font-weight:800;font-size:18px}.qt .v{min-width:30px;text-align:center;font-weight:800}
+.lt-par{display:flex;gap:8px}.lt-par .lt-foto{flex:1;min-width:0}
 .lt-foto{width:100%;max-height:230px;object-fit:contain;border-radius:12px;background:#000;margin-top:8px}
 .mm{font-size:26px;font-weight:800;text-align:center;width:100%;padding:10px}
 @media (prefers-color-scheme:dark){:root:not(.claro) .selo,:root:not(.claro) .tag{border:1px solid currentColor}}
