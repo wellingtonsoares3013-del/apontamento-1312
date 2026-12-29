@@ -95,6 +95,7 @@ const Nuvem = {
     await Nuvem.buscarFeitas(E.data);
     await Nuvem.buscarUltimas();
     await Nuvem.buscarBase();
+    await Nuvem.buscarFrota();
     await Nuvem.buscarDecisoes();
   },
 
@@ -121,6 +122,15 @@ const Nuvem = {
       E.feitas = new Map((j.feitas || []).map(x => [norm(x.encarregado), x])); E.feitasDe = data;
       if (E.tela === 'inicio' && E.data === data) desenhar();
     } catch (e) { /* a lista de pendentes continua com o que há no aparelho */ }
+  },
+  /* lista de equipamentos (FROTA), da nuvem de Equipamentos. Sem ela, os equipamentos continuam escritos à mão. */
+  async buscarFrota() {
+    if (!CONFIG.nuvens.EQUIPAMENTOS || !Nuvem.sessao() || navigator.onLine === false || Date.now() < (Nuvem.proxFrota || 0)) return;
+    Nuvem.proxFrota = Date.now() + 600000;   // no máximo a cada 10 min
+    try {
+      const j = await Ponte.pedir(CONFIG.nuvens.EQUIPAMENTOS, 'maquinas', { aparelho: E.aparelho || '' }, 60000);
+      if (Array.isArray(j.maquinas)) { const antes = (E.frota || []).length; E.frota = j.maquinas; await BD.gravar('cfg', E.frota, 'frota'); if (!antes && E.frota.length && E.tela === 'pd' && PASSOS[E.passo] === 'Equipamentos' && !document.activeElement?.matches('input,select,textarea')) desenhar(); }
+    } catch (e) { /* tenta na próxima; vale a última lista guardada */ }
   },
   /* o último lançamento de cada encarregado, seja quem for que lançou: serve de base para a PD nova. Fica separado das PDs do aparelho
      (não conta, não exporta, não imprime). Nuvem antiga não conhece a ação: segue tudo como antes. */

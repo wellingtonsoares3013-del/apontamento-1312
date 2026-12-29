@@ -120,6 +120,7 @@ async function carregar() {
   E.pds = (await BD.todos('pds')) || [];
   E.onde = (await BD.ler('cfg', 'onde')) || {};
   E.base = (await BD.ler('cfg', 'base'))?.pds || [];
+  E.frota = (await BD.ler('cfg', 'frota')) || [];
   await limpezaLGPD();
   montarCadastro();
 }
@@ -813,17 +814,40 @@ function ultimosEq(p, tipo) {   // equipamentos da última PD deste encarregado 
   const u = acharPorNome(E.listas?.ultimos, p.encarregado);
   return ((u && u[tipo]) || []).filter(x => x.maquina);
 }
+/* LISTA DE EQUIPAMENTOS (aba FROTA do Levantamento): a máquina entra com nome, empresa e placa certos.
+   Na planilha da PD: MODELO = placa; sem placa, o modelo. O que não está na lista (bomba, ponte rolante…) continua sendo escrito à mão. */
+const soLN = v => norm(v).replace(/[^A-Z0-9]/g, '');
+const frotaNoDia = data => { const v = new Set(); return (E.frota || []).filter(f => f.mob <= data && (!f.desmob || f.desmob >= data) && !v.has(f.id) && v.add(f.id)).sort((a, b) => norm(a.maquina).localeCompare(norm(b.maquina)) || norm(a.empresa).localeCompare(norm(b.empresa)) || norm(a.placa).localeCompare(norm(b.placa))); };
+const daFrota = f => ({ id_frota: f.id, maquina: maiusc(f.maquina), empresa: maiusc(f.empresa), modelo: maiusc(f.placa || f.modelo) });
+function acharFrota(x, data) {   // pelo ID guardado ou pela placa; nunca pelo nome (há várias iguais)
+  const l = frotaNoDia(data), pl = soLN(x.modelo), com = l.filter(f => soLN(f.placa) && soLN(f.placa) === pl);
+  return l.find(f => x.id_frota && f.id === x.id_frota) || (pl.length >= 4 && com.length === 1 ? com[0] : null);
+}
+function htmlFrota(p) {
+  const L = frotaNoDia(p.data), fr = p.frentes.some(f => f.n === E.eqFrente) ? E.eqFrente : p.frentes[0]?.n;
+  return `<div class="frota-esc"><label class="campo" for="eqFr">Frente</label><select id="eqFr">${p.frentes.map(f => `<option value="${f.n}" ${f.n === fr ? 'selected' : ''}>F${f.n} – ${esc(f.frente || 'sem nome')}</option>`).join('')}</select>
+    <input type="search" id="eqBusca" placeholder="Buscar máquina, empresa ou placa" value="${esc(E.eqBusca || '')}" autocomplete="off" style="margin-top:8px">
+    ${L.map((f, i) => { const d = daFrota(f), ja = p.pesados.some(x => x.id_frota === f.id && x.frente_n === fr), of = p.pesados.filter(x => x.id_frota === f.id && x.frente_n !== fr).map(x => 'F' + x.frente_n);
+      return `<button type="button" class="maq ${ja ? 'on' : ''}" data-maq="${i}" aria-pressed="${ja}" data-t="${esc(norm([f.maquina, f.empresa, f.modelo, f.placa].join(' ')) + ' ' + soLN(f.placa))}"><span><b>${esc(d.maquina)}</b><small>${esc([d.empresa, f.modelo, f.placa ? 'placa/nº ' + f.placa : 'sem placa na lista'].filter(Boolean).join(' · '))}${of.length ? ` · também em ${of.join(', ')}` : ''}</small></span><i>${ja ? '✓' : '+'}</i></button>`; }).join('')}
+    <p class="mini" id="eqNada" hidden>Nada na lista com esse nome. Use “Fora da lista”.</p>
+    <button class="bt prim" data-acao="fechaFrota" style="margin-top:8px">Pronto</button></div>`;
+}
+function filtrarFrota(el) {
+  const t = norm(E.eqBusca || '').split(' ').filter(Boolean); let n = 0;
+  el.querySelectorAll('.maq').forEach(b => { b.hidden = !t.every(x => b.dataset.t.includes(x)); if (!b.hidden) n++; }); const z = el.querySelector('#eqNada'); if (z) z.hidden = n > 0;
+}
 function passoEquipamentos(el) {
   const p = E.pd;
   p.pesados = p.pesados || []; p.leves = p.leves || [];
   const opFrentes = n => p.frentes.map(f => `<option value="${f.n}" ${f.n === n ? 'selected' : ''}>F${f.n} – ${esc(f.frente || 'sem nome')}</option>`).join('');
   const bloco = tipo => {
-    const T = TIPOS_EQ[tipo], lista = p[tipo], S = sugestoesEq(tipo), ult = ultimosEq(p, tipo);
+    const T = TIPOS_EQ[tipo], lista = p[tipo], S = sugestoesEq(tipo), ult = ultimosEq(p, tipo), temFrota = tipo === 'pesados' && frotaNoDia(p.data).length > 0;
     return `<div class="card" data-tipo="${tipo}"><h3>${T.titulo}</h3>
       <datalist id="dl_${tipo}">${S.nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       ${lista.map((x, i) => `<div class="eq" data-i="${i}">
         <div class="linha"><b>${i + 1}.</b><select data-c="frente_n">${opFrentes(x.frente_n)}</select>
           <button class="bt peq" data-acao="rem" style="flex:none" aria-label="Remover">✕</button></div>
+        ${x.id_frota ? `<div class="maq-ok"><b>${esc(x.maquina)}</b><small>${esc([x.empresa, x.modelo].filter(Boolean).join(' · '))}</small><span class="tag azul">✓ da lista de equipamentos</span></div>` : `
         <input type="text" list="dl_${tipo}" data-c="maquina" value="${esc(x.maquina)}" placeholder="${T.ex}">
         <div class="linha">
           <div><label class="campo">Empresa</label><input type="text" list="dlEmpresas" data-c="empresa" value="${esc(x.empresa)}" placeholder="ex.: SGR"></div>
@@ -832,10 +856,10 @@ function passoEquipamentos(el) {
         <div class="linha">
           <div><label class="campo">Código (se tiver)</label><input type="text" data-c="codigo" value="${esc(x.codigo)}"></div>
           <div><label class="campo">Quantidade</label><input type="number" inputmode="numeric" min="1" max="99" data-c="quantidade" value="${esc(x.quantidade)}"></div>
-        </div>
+        </div>`}
         <input type="text" data-c="obs" maxlength="200" value="${esc(x.obs)}" placeholder="Observação (opcional)">
       </div>`).join('') || `<p class="muted">${p[T.sem] ? T.semTxt + '.' : 'Nenhum(a) ' + T.item + ' lançado(a).'}</p>`}
-      <div class="linha" style="margin-top:8px"><button class="bt" data-acao="mais">+ ${T.item}</button>
+      ${temFrota && E.eqAberta ? htmlFrota(p) : ''}<div class="linha" style="margin-top:8px">${temFrota && !E.eqAberta ? '<button class="bt prim" data-acao="frota">+ da lista de equipamentos</button>' : ''}<button class="bt" data-acao="mais">${temFrota ? 'Fora da lista' : '+ ' + T.item}</button>
         ${ult.length && !lista.length ? `<button class="bt" data-acao="repetir">Repetir da última PD (${ult.length})</button>` : ''}</div>
       ${!lista.length ? `<label class="mini" style="display:block;margin-top:8px"><input type="checkbox" data-acao="sem" ${p[T.sem] ? 'checked' : ''}> ${T.semTxt}</label>` : ''}
     </div>`;
@@ -847,14 +871,27 @@ function passoEquipamentos(el) {
   el.querySelectorAll('.card[data-tipo]').forEach(card => {
     const tipo = card.dataset.tipo, T = TIPOS_EQ[tipo], lista = p[tipo];
     const novo = (x = {}) => ({ frente_n: x.frente_n || p.frentes[0]?.n || 1, codigo: maiusc(x.codigo), maquina: maiusc(x.maquina),
-      empresa: maiusc(x.empresa), modelo: maiusc(x.modelo), quantidade: x.quantidade ? String(x.quantidade) : T.qtd, obs: x.obs || '' });
+      empresa: maiusc(x.empresa), modelo: maiusc(x.modelo), quantidade: x.quantidade ? String(x.quantidade) : T.qtd, obs: x.obs || '', ...(x.id_frota ? { id_frota: x.id_frota } : {}) });
+    const abre = card.querySelector('[data-acao=frota]'); if (abre) abre.onclick = () => { E.eqAberta = true; E.eqBusca = ''; desenhar(); };
+    const cx = card.querySelector('.frota-esc');
+    if (cx) {
+      filtrarFrota(cx); const sel = cx.querySelector('#eqFr'); E.eqFrente = +sel.value; sel.onchange = () => { E.eqFrente = +sel.value; desenhar(); };
+      cx.querySelector('#eqBusca').oninput = e => { E.eqBusca = e.target.value; filtrarFrota(cx); };
+      cx.querySelector('[data-acao=fechaFrota]').onclick = () => { E.eqAberta = false; desenhar(); };
+      cx.querySelectorAll('.maq').forEach(b => b.onclick = () => {
+        const f = frotaNoDia(p.data)[+b.dataset.maq], j = lista.findIndex(x => x.id_frota === f.id && x.frente_n === E.eqFrente);
+        if (j >= 0) { if (lista[j].obs && !confirm(`Tirar ${lista[j].maquina} da F${E.eqFrente}? A observação também sai.`)) return; lista.splice(j, 1); } else lista.push(novo({ ...daFrota(f), frente_n: E.eqFrente }));
+        p[T.sem] = false; mudou(); const y = scrollY, h = document.body.scrollHeight; desenhar(); scrollTo(0, y + document.body.scrollHeight - h); });
+    }
     card.querySelector('[data-acao=mais]').onclick = () => { lista.push(novo()); p[T.sem] = false; mudou(); desenhar();
       const ult = $(`.card[data-tipo=${tipo}] .eq:last-of-type input[data-c=maquina]`); if (ult) ult.focus(); };
     const rp = card.querySelector('[data-acao=repetir]');
     if (rp) rp.onclick = () => {
-      ultimosEq(p, tipo).forEach(x => { const f = p.frentes.find(y => norm(y.frente) === norm(x.frente));
-        lista.push(novo({ ...x, frente_n: f ? f.n : p.frentes[0]?.n })); });
-      p[T.sem] = false; mudou(); desenhar(); aviso('Confira as frentes e as quantidades de hoje');
+      const saiu = [];   // máquina da lista vem com os dados de hoje; a que saiu da obra não é repetida
+      ultimosEq(p, tipo).forEach(x => { const f = p.frentes.find(y => norm(y.frente) === norm(x.frente)), q = tipo === 'pesados' && E.frota?.length ? acharFrota(x, p.data) : null;
+        if (x.id_frota && !q && tipo === 'pesados' && E.frota?.length) { saiu.push(`${x.maquina} ${x.modelo || ''}`.trim()); return; }
+        lista.push(novo({ ...x, ...(q ? daFrota(q) : {}), frente_n: f ? f.n : p.frentes[0]?.n })); });
+      p[T.sem] = false; mudou(); desenhar(); aviso(saiu.length ? `Não repeti, já saiu da obra: ${saiu.join(', ')}` : 'Confira as frentes e as quantidades de hoje', saiu.length ? 6000 : 2600);
     };
     const sem = card.querySelector('[data-acao=sem]');
     if (sem) sem.onchange = () => { p[T.sem] = sem.checked; mudou(); desenhar(); };
@@ -872,7 +909,10 @@ function passoEquipamentos(el) {
           if (ops.length === 1) { if (!x.empresa && ops[0].empresa) x.empresa = maiusc(ops[0].empresa); if (T.modelo && !x.modelo && ops[0].modelo) x.modelo = maiusc(ops[0].modelo); }
           if (!sugestoesEq(tipo).nomes.includes(v)) aviso(`${v} ainda não aparece na planilha: confira o nome`, 3000);
         }
-        mudou(); if (c === 'maquina') desenhar();
+        const q = tipo === 'pesados' && c === 'modelo' && v && !x.id_frota ? acharFrota(x, p.data) : null;   // escreveu a placa: completa pela lista
+        if (q) { Object.assign(x, daFrota(q)); aviso(`Placa encontrada na lista: ${x.maquina} · ${x.empresa}`, 3500); }
+        else if (tipo === 'pesados' && c === 'maquina' && v && frotaNoDia(p.data).some(f => norm(f.maquina) === norm(v))) aviso(`${v} está na lista de equipamentos: escolha por lá para vir a placa certa`, 4500);
+        mudou(); if (c === 'maquina' || q) desenhar();
       });
     });
   });
@@ -1061,6 +1101,7 @@ function conferir(p) {
     const vistosEq = new Set();
     lista.forEach((x, i) => { const r = `${nome} ${i + 1}`;
       if (!x.maquina) al.push([B, `${r}: escreva o nome (ou remova a linha)`]);
+      if (k === 'pesados' && E.tela === 'pd' && x.maquina && !x.id_frota && frotaNoDia(p.data).some(f => norm(f.maquina) === norm(x.maquina))) al.push([A, `${r}: ${x.maquina} foi escrito à mão. Se for uma da lista de equipamentos, escolha por lá para sair a placa certa`]);
       if (!p.frentes.some(f => f.n === x.frente_n)) al.push([B, `${r}: escolha a frente`]);
       if (k === 'leves' && !(+x.quantidade >= 1)) al.push([B, `${r} (${x.maquina || '—'}): falta a quantidade`]);
       const kk = norm([x.frente_n, x.maquina, x.empresa, x.modelo, x.codigo].join('|'));
@@ -1482,8 +1523,8 @@ function telaConfig() {
     for (const p of E.pds) await BD.apagar('pds', p.id);
     for (const f of (await BD.todos('fotos')) || []) await BD.apagar('fotos', f.id);
     for (const r of (await BD.todos('log')) || []) await BD.apagar('log', r.id);
-    for (const k of ['listas', 'aparelho', 'onde', 'base']) await BD.apagar('cfg', k);
-    E.pds = []; E.base = []; E.listas = null; Ponte.fila('EFETIVO_GERAL', 0); Ponte.casa();
+    for (const k of ['listas', 'aparelho', 'onde', 'base', 'frota']) await BD.apagar('cfg', k);
+    E.pds = []; E.base = []; E.frota = []; E.listas = null; Ponte.fila('EFETIVO_GERAL', 0); Ponte.casa();
   };
   $('#btLimpar').onclick = async () => {
     const ate = $('#inLimpar').value; if (!ate) { aviso('Escolha a data'); return; }
