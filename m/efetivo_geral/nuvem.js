@@ -94,6 +94,7 @@ const Nuvem = {
     await Nuvem.enviarPendentes();
     await Nuvem.buscarFeitas(E.data);
     await Nuvem.buscarUltimas();
+    await Nuvem.buscarBase();
   },
 
   /* quem já lançou no dia (só nome e hora, sem o conteúdo): evita duas PDs do mesmo encarregado */
@@ -104,6 +105,21 @@ const Nuvem = {
       E.feitas = new Map((j.feitas || []).map(x => [norm(x.encarregado), x])); E.feitasDe = data;
       if (E.tela === 'inicio' && E.data === data) desenhar();
     } catch (e) { /* a lista de pendentes continua com o que há no aparelho */ }
+  },
+  /* o último lançamento de cada encarregado, seja quem for que lançou: serve de base para a PD nova. Fica separado das PDs do aparelho
+     (não conta, não exporta, não imprime). Nuvem antiga não conhece a ação: segue tudo como antes. */
+  async buscarBase(espera = 120000) {
+    if (!Nuvem.ligada() || !Nuvem.sessao() || navigator.onLine === false || Date.now() < (Nuvem.proxBase || 0)) return;
+    if (Nuvem.baseIndo) return Nuvem.baseIndo;
+    return Nuvem.baseIndo = (async () => {
+      try {
+        const antes = E.base || [], j = await Nuvem.chamar('base', { tem: antes.map(p => p.marca) }, espera), vale = new Set(j.vale || []), veio = new Set((j.base || []).map(p => p.marca));
+        const nova = antes.filter(p => vale.has(p.marca) && !veio.has(p.marca)).concat(j.base || []);
+        Nuvem.proxBase = Date.now() + (j.parcial ? 0 : 300000);   // no máximo a cada 5 min
+        E.base = nova; await BD.gravar('cfg', { em: Date.now(), pds: nova }, 'base');
+        if ((j.base || []).length && E.tela === 'inicio' && !document.activeElement?.matches('input,select,textarea')) desenhar();
+      } catch (e) { Nuvem.proxBase = Date.now() + (/ação desconhecida/.test(e.message || '') ? 3600000 : 60000); } finally { Nuvem.baseIndo = null; }
+    })();
   },
   /* celular novo: traz da nuvem os últimos lançamentos DA PRÓPRIA pessoa, para servirem de base */
   async buscarUltimas() {

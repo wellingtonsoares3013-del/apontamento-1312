@@ -119,6 +119,7 @@ async function carregar() {
   E.aparelho = (await BD.ler('cfg', 'aparelho')) || '';
   E.pds = (await BD.todos('pds')) || [];
   E.onde = (await BD.ler('cfg', 'onde')) || {};
+  E.base = (await BD.ler('cfg', 'base'))?.pds || [];
   await limpezaLGPD();
   montarCadastro();
 }
@@ -145,6 +146,7 @@ async function limpezaLGPD() {
     if ((f.exportada_em && Date.parse(f.exportada_em) < corte) || !ids.has(f.pd)) await BD.apagar('fotos', f.id);
   // registro: o que já foi exportado fica 30 dias; o que não foi espera a próxima exportação
   for (const r of (await BD.todos('log')) || []) if (r.exportado_em && Date.parse(r.exportado_em) < corte) await BD.apagar('log', r.id);
+  if ((await BD.ler('cfg', 'base'))?.em < corte) { await BD.apagar('cfg', 'base'); E.base = []; }
   if (E.listas?.gerado_em && Date.parse(E.listas.gerado_em) < corte) { await BD.apagar('cfg', 'listas'); E.listas = null; }
 }
 
@@ -357,13 +359,16 @@ function telaInicio() {
 
 /* ------------------------------------------------------------------ pré-lista */
 function acharPorNome(obj, nome) { return obj?.[nome] || Object.entries(obj || {}).find(([k]) => norm(k) === norm(nome))?.[1]; }
-/* De onde vem a base de uma PD nova: do ÚLTIMO LANÇAMENTO feito no app para este encarregado.
+/* De onde vem a base de uma PD nova: do ÚLTIMO LANÇAMENTO feito no app para este encarregado, por QUALQUER pessoa (E.base vem da nuvem).
    Nunca lançou no app (ou a planilha tem um dia mais novo): vem da planilha, como antes. Mesmo dia nos dois = app. */
 function ultimaNoApp(enc, data) {
-  const minhas = E.pds.filter(p => norm(p.encarregado) === norm(enc) && p.data < data && (p.status === 'salva' || p.versao)).sort((a, b) => b.data.localeCompare(a.data));
+  const minhas = E.pds.filter(p => norm(p.encarregado) === norm(enc) && p.data < data && (p.status === 'salva' || p.versao))
+    .concat((E.base || []).filter(p => norm(p.encarregado) === norm(enc) && p.data < data))
+    .sort((a, b) => b.data.localeCompare(a.data) || String(b.salvo_em || '').localeCompare(String(a.salvo_em || '')) || (a.marca ? 1 : 0) - (b.marca ? 1 : 0));
   const u = acharPorNome(E.listas?.ultimos, enc);
   return minhas[0] && (!u?.data || minhas[0].data >= u.data) ? minhas[0] : null;
 }
+const deQuem = p => p.por && norm(p.por) !== norm(E.usuario?.nome) ? `último lançamento no app (${br(p.data)}), feito por ${p.por}` : `seu último lançamento no app (${br(p.data)})`;
 /* { lista: quem estava no último lançamento (já vem marcado), fora: os outros sugeridos (vêm desmarcados), app } */
 function equipeBase(enc, data) {
   const pl = prelistaPlanilha(enc), m = ultimaNoApp(enc, data);
@@ -405,7 +410,7 @@ function novaPD(enc, data) {
   const ult = ultimaNoApp(enc, data);
   const u = acharPorNome(L.ultimos, enc);
   let src = [], origem = 'em branco';
-  if (ult) { src = ult.frentes; origem = 'seu último lançamento no app, ' + br(ult.data); }
+  if (ult) { src = ult.frentes; origem = deQuem(ult); }
   else if (u?.frentes?.length) { src = u.frentes; origem = 'planilha de PD, ' + br(u.data); }
   else {   // sem histórico: frentes da pré-lista
     src = [...new Set(prelistaDe(enc, data).map(x => x.frente).filter(Boolean))].map(f => ({ frente: f }));
@@ -432,7 +437,10 @@ async function abrirPD(enc) {
   let p = pdDe(E.data, enc);
   const daNuvem = ehAdmin() && !p ? E.conf.get(chave(E.data, enc)) : null;
   if (daNuvem && !confirm(`${enc} já tem PD de ${br(E.data)} na nuvem, lançada por ${daNuvem.apontador?.nome || 'outro usuário'}.\n\nLançar outra PD mesmo assim? (vai ficar duplicada no PC)`)) return;
-  if (!p) { p = novaPD(enc, E.data); await salvarRascunho(p); }
+  if (!p) {   // com internet, confere antes se alguém lançou depois; sem resposta em 6 s, segue com o que há no aparelho
+    if (navigator.onLine !== false && Nuvem.ligada() && Date.now() >= (Nuvem.proxBase || 0)) { if (E.abrindo) return; const dia = E.data, tela = E.tela; E.abrindo = true; aviso('Buscando o último lançamento…', 6000); await Promise.race([Nuvem.buscarBase(), new Promise(r => setTimeout(r, 6000))]); E.abrindo = false; $('#aviso').hidden = true; if (E.data !== dia || E.tela !== tela) return; }
+    p = pdDe(E.data, enc); if (!p) { p = novaPD(enc, E.data); await salvarRascunho(p); }
+  }
   const on = p.status === 'salva' ? null : E.onde?.[p.id];   // rascunho reabre no passo e na frente em que parou
   E.pd = clone(p); E.passo = on ? Math.min(on.passo, PASSOS.length - 1) : 0; E.buscaPessoa = ''; E.frenteSel = on ? on.frente : 1; ir('pd');
 }
@@ -654,7 +662,7 @@ function passoEfetivo(el) {
   const htmlNa = bloco(naFrente), htmlAdd = bloco(adicionados), htmlOut = bloco(outros);
   el.innerHTML = `
     <div class="abas-fr">${p.frentes.map(x => `<button data-n="${x.n}" class="${x.n === f.n ? 'atual' : ''}">F${x.n} ${esc(x.frente)}<b>${tot(x.n)}</b></button>`).join('')}</div>
-    <p class="mini">${bs.app ? `Equipe do <b>seu último lançamento no app (${br(bs.app.data)})</b>. Confira e desmarque quem não veio hoje.${bs.sairam.length ? ` Saíram da Base e não entraram: ${esc(bs.sairam.slice(0, 8).join(', '))}${bs.sairam.length > 8 ? '…' : ''}.` : ''}` : `Pré-lista: equipe da última PD de ${esc(p.encarregado)} + quem esteve com ele na Base nos últimos ${E.listas.dias_prelista || 3} dias (até ${br(E.listas.data_base) || '—'}). Só admitidos sem demissão; o encarregado não entra. Desmarque quem não estava.`}</p>
+    <p class="mini">${bs.app ? `Equipe do <b>${esc(deQuem(bs.app))}</b>. Confira e desmarque quem não veio hoje.${bs.sairam.length ? ` Saíram da Base e não entraram: ${esc(bs.sairam.slice(0, 8).join(', '))}${bs.sairam.length > 8 ? '…' : ''}.` : ''}` : `Pré-lista: equipe da última PD de ${esc(p.encarregado)} + quem esteve com ele na Base nos últimos ${E.listas.dias_prelista || 3} dias (até ${br(E.listas.data_base) || '—'}). Só admitidos sem demissão; o encarregado não entra. Desmarque quem não estava.`}</p>
     <div class="card" style="padding:4px 8px">
       <div class="linha" style="padding:6px 4px"><b>F${f.n} – ${esc(f.frente)}: ${tot(f.n)} marcadas</b>
         ${naFrente.length ? `<button class="bt peq" id="btTodos" style="flex:none;white-space:nowrap">${naFrente.every(x => marcadoAqui(x.nome)) ? 'Desmarcar todos' : 'Marcar todos'}</button>` : ''}</div>
@@ -1474,8 +1482,8 @@ function telaConfig() {
     for (const p of E.pds) await BD.apagar('pds', p.id);
     for (const f of (await BD.todos('fotos')) || []) await BD.apagar('fotos', f.id);
     for (const r of (await BD.todos('log')) || []) await BD.apagar('log', r.id);
-    for (const k of ['listas', 'aparelho', 'onde']) await BD.apagar('cfg', k);
-    E.pds = []; E.listas = null; Ponte.fila('EFETIVO_GERAL', 0); Ponte.casa();
+    for (const k of ['listas', 'aparelho', 'onde', 'base']) await BD.apagar('cfg', k);
+    E.pds = []; E.base = []; E.listas = null; Ponte.fila('EFETIVO_GERAL', 0); Ponte.casa();
   };
   $('#btLimpar').onclick = async () => {
     const ate = $('#inLimpar').value; if (!ate) { aviso('Escolha a data'); return; }
