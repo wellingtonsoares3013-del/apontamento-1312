@@ -186,6 +186,11 @@ const Nuvem = {
       const j = await Nuvem.chamar('dia', { sessao: Nuvem.sessao(), data });
       const m = new Map();
       for (const c of j.chamadas || []) if (c && c.formato === FORMATO && c.data === data) m.set(norm(c.empresa), c);
+      E.corrige = !!j.corrige;
+      for (const x of j.canceladas || []) {   // o ADMIN mudou o dia ou cancelou: a cópia antiga sai deste aparelho (só a que já estava na nuvem, igual)
+        const l = chamadaDe(data, x.empresa); if (!l || l.status !== 'salva' || !l.exportado_em || !(x.codigos || []).includes(l.codigo) || (E.tela === 'chamada' && E.ch && E.ch.id === l.id)) continue;
+        await BD.apagar('chamadas', l.id); E.chamadas = E.chamadas.filter(y => y.id !== l.id); aviso(`A chamada de ${l.empresa} de ${br(data)} ${x.para ? 'passou para ' + br(x.para) : 'foi cancelada'} pelo administrador.`, 6000);
+      }
       E.dia = m; E.diaDe = data; E.diaEm = new Date().toISOString(); Nuvem.erro = '';
       if (mostrar) aviso(`☁ ${m.size} chamada(s) de ${br(data)} na nuvem`, 2500);
     } catch (e) { Nuvem.erro = emPortugues(e, 'não consegui consultar a nuvem'); if (mostrar) aviso(Nuvem.erro, 4000); }
@@ -228,7 +233,7 @@ function telaInicio() {
   const emps = minhasEmpresas(), f = norm(E.buscaEmp);
   const vis = emps.filter(e => !f || norm(e.nome).includes(f));
   const feitas = emps.filter(e => (chamadaDe(E.data, e.nome)?.status === 'salva') || E.dia.has(norm(e.nome))).length;
-  const min = isoLocal(Date.now() - DIAS_ATRAS * 86400000);
+  const min = isoLocal(Date.now() - (ehAdmin() ? 60 : DIAS_ATRAS) * 86400000);
   $('#tela').innerHTML = `
     <div class="card">
       <label class="campo" for="inData">Dia da chamada</label>
@@ -319,7 +324,14 @@ function telaChamada() {
       <table class="cont-funcao"><tr><th>Função</th><th class="n">Vieram</th><th class="n">Faltas</th></tr>
       ${porFuncao(c).map(([fn, r]) => `<tr><td>${esc(fn)}</td><td class="n"><b>${r.P}</b></td><td class="n">${r.F}</td></tr>`).join('')}
       <tr><td><b>TOTAL</b></td><td class="n"><b>${k.P}</b></td><td class="n"><b>${k.F}</b></td></tr></table>
-    </div>`;
+    </div>
+    ${ehAdmin() && nv && E.corrige && E.diaDe === c.data ? `<details class="card" id="corr"><summary>Dia errado? Corrigir (ADMIN)</summary>
+      <p class="mini">Na nuvem: chamada de ${esc(nv.apontador?.nome || '')}, ${contar(nv).P} vieram. Para mudar presença ou falta, marque acima e salve.</p>
+      <label class="campo" for="coDia">Dia certo</label><input type="date" id="coDia" value="${c.data}" max="${hojeISO()}">
+      <button class="bt grande" id="coMuda" style="margin-top:10px">Passar para o dia certo</button>
+      <button class="bt grande perigo" id="coApaga" style="margin-top:8px">Cancelar esta chamada</button></details>` : ''}`;
+  const cm = $('#coMuda'), ca = $('#coApaga');
+  if (cm) { cm.onclick = () => corrigirChamada(nv, $('#coDia').value, false); ca.onclick = () => corrigirChamada(nv, '', true); }
   const marcar = (i, v) => { const x = c.pessoas[i]; x.presenca = x.presenca === v ? '' : v; mudou(); redesenharMantendo(); };
   $('#tela').querySelectorAll('[data-p]').forEach(b => b.onclick = () => marcar(+b.dataset.p, 'P'));
   $('#tela').querySelectorAll('[data-f]').forEach(b => b.onclick = () => marcar(+b.dataset.f, 'F'));
@@ -352,6 +364,18 @@ function telaChamada() {
     <button class="bt prim" id="btSalvar">${k.N ? `Faltam ${k.N} sem marcar` : (c.status === 'salva' ? 'Salva ✅' : 'Salvar e enviar')}</button>`);
   $('#btSalvar').onclick = salvarChamada;
   $('#btImp').onclick = () => { E.imprimir = [clone(c)]; ir('impressao'); };
+}
+async function corrigirChamada(nv, para, apagar) {
+  const c = E.ch, l = chamadaDe(c.data, c.empresa);
+  if (l && l.versao && !(l.status === 'salva' && l.exportado_em)) { aviso('Você mexeu nesta chamada: salve e espere subir antes de mudar o dia.', 5000); return; }
+  if (!apagar && (!para || para === c.data || para > hojeISO())) { aviso('Escolha outro dia, até hoje.', 3000); return; }
+  if (!confirm((apagar ? `Cancelar a chamada de ${c.empresa} de ${br(c.data)}?` : `Passar a chamada de ${c.empresa} de ${br(c.data)} para ${br(para)}?`) + `\n\nSe ela JÁ foi gravada na planilha, apague lá as linhas de ${br(c.data)} desta empresa.`)) return;
+  const bs = document.querySelectorAll('#coMuda,#coApaga'); bs.forEach(b => { b.disabled = true; });
+  try {
+    await Nuvem.chamar('corrigir', { sessao: Nuvem.sessao(), data: c.data, empresa: c.empresa, visto: nv.codigo, para_data: para, apagar }, 90000);
+    clearTimeout(tGravar); await BD.apagar('chamadas', c.id); E.chamadas = E.chamadas.filter(x => x.id !== c.id); E.ch = null;
+    if (!apagar) E.data = para; E.dia = new Map(); E.diaDe = ''; ir('inicio'); aviso(apagar ? 'Chamada cancelada.' : `Agora está em ${br(para)}.`, 4000); Nuvem.buscarDia();
+  } catch (e) { aviso('Não corrigiu: ' + emPortugues(e, 'tente de novo'), 6000); bs.forEach(b => { b.disabled = false; }); }
 }
 function redesenharMantendo() { const y = window.scrollY; desenhar(); window.scrollTo(0, y); }
 

@@ -417,6 +417,7 @@ function telaApontar() {
     <div class="card"><h3>Observação</h3><textarea id="inObs" maxlength="300" placeholder="texto livre">${esc(r.observacao)}</textarea></div>${eq.horimetro !== false && trab ? '<p class="mini">Horímetro, horas, operador e parte diária: amanhã, na tela Horímetros.</p>' : ''}`}
     <div id="diag"></div>
     <button class="bt prim grande" id="btGravar">Gravar</button>
+    ${E.ap.jaApontado && !hor ? Corrigir.html('EQUIP', r, eq) : ''}
     <div class="versao">v${VERSAO}</div>`;
   const recalc = () => { if (!E.ap.almManual) r.almoco = almocoAuto(r); };
   const muda = () => { E.ap.mudou = JSON.stringify(r) !== E.ap.base; E.ap.confirmouAvisos = false; };
@@ -443,7 +444,7 @@ function telaApontar() {
   if (ih1) ih1.onchange = () => { r.horas_op1 = ih1.value; const v = +String(ih1.value).replace(',', '.'); if (v > 0 && v < tot) r.horas_op2 = Math.round((tot - v) * 100) / 100; muda(); telaApontar(); };
   ligarParteComb(r, muda);
   const ia = $('#btIrAbast'); if (ia) ia.onclick = () => { guardarRascunho(); E.ap = null; abrirAbast(eq.id, 'apontar'); };
-  $('#btGravar').onclick = gravar;
+  $('#btGravar').onclick = gravar; Corrigir.ligar('EQUIP', r, eq, () => E.ap.mudou || !!E.ap.foto || JSON.stringify(r) !== E.ap.base);
 }
 
 /* ------------------------------------------------------------------ parte diária e combustível (1.2.0) */
@@ -750,11 +751,12 @@ function telaAbastecer() {
     <div class="card"><h3>Foto <span class="mini">(opcional – ${eq.galao ? 'galão' : 'horímetro / bomba'})</span></h3>${fotoTxt || '<button class="bt grande" id="btTirarFoto">📷 Tirar foto</button>'}</div>
     <div id="diag"></div>
     <button class="bt prim grande" id="btGravarAb">Gravar abastecimento</button>
+    ${E.ab.jaLancado ? Corrigir.html('COMB', r, eq) : ''}
     <div class="versao">v${VERSAO}</div>`;
   const muda = () => { E.ab.mudou = JSON.stringify(r) !== E.ab.base; E.ab.confirmouAvisos = false; };
   ligarParteComb(r, muda);
   ['btTirarFoto', 'btTirarFoto2'].forEach(id => { const b = $('#' + id); if (b) b.onclick = ev => { ev.preventDefault(); $('#arqFoto').click(); }; });
-  $('#btGravarAb').onclick = gravarAbast;
+  $('#btGravarAb').onclick = gravarAbast; Corrigir.ligar('COMB', r, eq, () => E.ab.mudou || !!E.ab.foto || JSON.stringify(r) !== E.ab.base);
 }
 function diagnosticoAbast(ab) {
   const B = [], A = [], c = ab.r.combustivel, u = ab.eq.ultimo_hor_comb;
