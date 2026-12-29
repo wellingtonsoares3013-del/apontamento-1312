@@ -524,11 +524,44 @@ function telaPD() {
 function irPasso(i) { E.passo = i; desenhar(); window.scrollTo(0, 0); }
 
 /* ---- 1. cabeçalho: dia, encarregado, frentes e horários */
+/* Dia errado: rascunho troca na hora. PD que já está na nuvem: só o ADMIN; ao salvar, a do dia errado sai da nuvem. */
+async function mudarData(p, nova) {
+  if (!nova || nova === p.data) return false;
+  const nao = (t, ms = 5000) => { aviso(t, ms); return false; }, velha = p.data, enc = p.encarregado, volta = p.troca && nova === p.troca.data;
+  if (nova > hojeISO()) return nao('A data não pode ser depois de hoje.');
+  if (p.versao && !ehAdmin()) return nao('Esta PD já foi lançada: peça ao administrador para trocar a data.');
+  if (pdDe(nova, enc)) return nao(`Já existe PD de ${enc} em ${br(nova)} neste aparelho.`);
+  let troca = p.troca || null;
+  if (!volta) {
+    let j = null, a = null;
+    if (Nuvem.ligada() && Nuvem.sessao() && navigator.onLine !== false) try { aviso('Conferindo na nuvem…', 20000); j = await Nuvem.chamar('feitas', { data: nova }, 30000); if (p.versao) a = await Nuvem.chamar('feitas', { data: velha }, 30000); } catch (e) { j = null; }
+    if (E.pd !== p || E.tela !== 'pd') return false;
+    const la = j && (j.feitas || []).find(x => norm(x.encarregado) === norm(enc));
+    if (la) return nao(`${enc} já tem PD em ${br(nova)}, lançada por ${la.nome || 'outra pessoa'}. Ajuste aquela.`, 7000);
+    if (p.versao) {
+      if (!j || !a) return nao('Para trocar a data de uma PD já lançada precisa de internet. Tente de novo.');
+      if (!j.troca_data) return nao('Atualize a nuvem de efetivo para poder trocar a data (Nova versão no Apps Script).', 7000);
+      const la2 = (a.feitas || []).find(x => norm(x.encarregado) === norm(enc));
+      if (la2 && la2.codigo !== p.codigo && !(p.historico || []).some(h => h.codigo === la2.codigo)) return nao('Esta PD mudou na nuvem depois que você abriu. Volte, leia de novo e ajuste a mais nova.', 7000);
+      $('#aviso').hidden = true;
+      if (!confirm(`Passar a PD de ${enc} de ${br(velha)} para ${br(nova)}?\n\nQuando você salvar, a de ${br(velha)} sai da nuvem e não vai para a planilha.\n\nSe ela JÁ foi gravada na planilha, apague lá as linhas de ${br(velha)} deste encarregado.`)) return false;
+      troca = la2 ? { data: velha, codigo: la2.codigo, versao: p.versao, codigo_local: p.codigo } : null;
+    }
+  }
+  clearTimeout(tGravar); const antes = p.id, naTroca = volta ? p.troca : null;
+  Object.assign(p, { id: chave(nova, enc), data: nova, numero: String(p.numero).replace(/-\d{8}-/, `-${nova.replace(/-/g, '')}-`), status: 'rascunho' }); delete p.exportado_em;
+  if (naTroca) { p.versao = naTroca.versao; p.codigo = naTroca.codigo_local; delete p.troca; } else if (p.versao) { p.versao = 0; p.codigo = ''; p.historico = []; p.impressoes = []; if (troca) p.troca = troca; }
+  await salvarRascunho(p);
+  for (const f of await fotosDaPD(antes)) { f.pd = p.id; await BD.gravar('fotos', f); }
+  await BD.apagar('pds', antes); E.pds = E.pds.filter(x => x.id !== antes); E.data = nova;
+  await registrar('trocar_data', { ...refPD(p), detalhe: `de ${velha} para ${nova}` });
+  desenhar(); aviso(`Agora é a PD de ${br(nova)}. Confira e salve.`, 4000); Nuvem.buscarFeitas(nova); return true;
+}
 function passoCabecalho(el) {
   const p = E.pd;
-  el.innerHTML = `<div class="card"><div class="linha"><div><span class="mini">Dia</span><br><b>${br(p.data)}</b></div>
+  el.innerHTML = `<div class="card"><div class="linha"><div><span class="mini">Dia</span><br><input type="date" id="inData" value="${p.data}" max="${hojeISO()}" aria-label="Dia da PD"></div>
       <div><span class="mini">Encarregado</span><br><b>${esc(p.encarregado)}</b></div></div>
-      <p class="mini">Frentes sugeridas de: ${esc(p.origem)}. Dia, encarregado e frentes valem para a PD inteira.</p></div>` +
+      <p class="mini">Frentes sugeridas de: ${esc(p.origem)}. Dia, encarregado e frentes valem para a PD inteira.</p>${p.troca ? `<div class="alerta ATENCAO">Data trocada de ${br(p.troca.data)} para ${br(p.data)}. Só vale depois de <b>salvar</b> na Conferência.</div>` : ''}</div>` +
     p.frentes.map(f => `
     <div class="card" data-n="${f.n}">
       <div class="linha"><h3>Frente ${f.n}</h3>${p.frentes.length > 1 ? `<button class="bt peq" data-acao="rem" style="flex:none">Remover</button>` : ''}</div>
@@ -593,6 +626,7 @@ function passoCabecalho(el) {
       mudou(); desenhar();
     };
   });
+  $('#inData').onchange = async e => { const v = e.target.value; e.target.disabled = true; const ok = await mudarData(p, v); if (!ok && E.pd === p && $('#inData')) { $('#inData').disabled = false; $('#inData').value = p.data; } };
   $('#btMaisFrente').onclick = () => {
     const f1 = p.frentes[0] || horarioPadrao(p.encarregado);
     p.frentes.push({ n: p.frentes.length + 1, frente: '', inicio: f1.inicio, almoco_inicio: f1.almoco_inicio, almoco_fim: f1.almoco_fim, termino: f1.termino, atividade: '', atividade_anterior: '' });
@@ -835,13 +869,13 @@ function ultimosEq(p, tipo) {   // equipamentos da última PD deste encarregado 
   return ((u && u[tipo]) || []).filter(x => x.maquina);
 }
 /* LISTA DE EQUIPAMENTOS (aba FROTA do Levantamento): a máquina entra com nome, empresa e placa certos.
-   Na planilha da PD: MODELO = placa; sem placa, o modelo. O que não está na lista (bomba, ponte rolante…) continua sendo escrito à mão. */
+   Na planilha da PD: CÓDIGO = ID da FROTA; MODELO = placa; sem placa, o modelo. O que não está na lista (bomba, ponte rolante…) continua sendo escrito à mão. */
 const soLN = v => norm(v).replace(/[^A-Z0-9]/g, '');
 const frotaNoDia = data => { const v = new Set(); return (E.frota || []).filter(f => f.mob <= data && (!f.desmob || f.desmob >= data) && !v.has(f.id) && v.add(f.id)).sort((a, b) => norm(a.maquina).localeCompare(norm(b.maquina)) || norm(a.empresa).localeCompare(norm(b.empresa)) || norm(a.placa).localeCompare(norm(b.placa))); };
-const daFrota = f => ({ id_frota: f.id, maquina: maiusc(f.maquina), empresa: maiusc(f.empresa), modelo: maiusc(f.placa || f.modelo) });
+const daFrota = f => ({ id_frota: f.id, codigo: maiusc(f.id), maquina: maiusc(f.maquina), empresa: maiusc(f.empresa), modelo: maiusc(f.placa || f.modelo) });
 function acharFrota(x, data) {   // pelo ID guardado ou pela placa; nunca pelo nome (há várias iguais)
   const l = frotaNoDia(data), pl = soLN(x.modelo), com = l.filter(f => soLN(f.placa) && soLN(f.placa) === pl);
-  return l.find(f => x.id_frota && f.id === x.id_frota) || (pl.length >= 4 && com.length === 1 ? com[0] : null);
+  return l.find(f => (x.id_frota && f.id === x.id_frota) || soLN(f.id) === soLN(x.codigo)) || (pl.length >= 4 && com.length === 1 ? com[0] : null);
 }
 function htmlFrota(p) {
   const L = frotaNoDia(p.data), fr = p.frentes.some(f => f.n === E.eqFrente) ? E.eqFrente : p.frentes[0]?.n;
@@ -867,7 +901,7 @@ function passoEquipamentos(el) {
       ${lista.map((x, i) => `<div class="eq" data-i="${i}">
         <div class="linha"><b>${i + 1}.</b><select data-c="frente_n">${opFrentes(x.frente_n)}</select>
           <button class="bt peq" data-acao="rem" style="flex:none" aria-label="Remover">✕</button></div>
-        ${x.id_frota ? `<div class="maq-ok"><b>${esc(x.maquina)}</b><small>${esc([x.empresa, x.modelo].filter(Boolean).join(' · '))}</small><span class="tag azul">✓ da lista de equipamentos</span></div>` : `
+        ${x.id_frota ? `<div class="maq-ok"><b>${esc(x.maquina)}</b><small>${esc([x.empresa, x.modelo, x.codigo].filter(Boolean).join(' · '))}</small><span class="tag azul">✓ da lista de equipamentos</span></div>` : `
         <input type="text" list="dl_${tipo}" data-c="maquina" value="${esc(x.maquina)}" placeholder="${T.ex}">
         <div class="linha">
           <div><label class="campo">Empresa</label><input type="text" list="dlEmpresas" data-c="empresa" value="${esc(x.empresa)}" placeholder="ex.: SGR"></div>
@@ -1204,7 +1238,8 @@ const b64 = blob => new Promise((ok, erro) => { const r = new FileReader(); r.on
 /* monta o arquivo do dia (o mesmo formato do Compartilhar e da nuvem).
    soPendentes = só as PDs salvas ainda não enviadas (nuvem). Devolve null se não houver nada. */
 const apArquivo = () => (norm(E.aparelho).replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'CELULAR').slice(0, 60);
-const carimbo = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().replace(/[-:T]/g, '').slice(0, 14); };   // hora local
+let ultCarimbo = 0;   // nunca repete: 2 envios no mesmo segundo teriam o mesmo nome e a nuvem ignoraria o 2º
+const carimbo = () => { ultCarimbo = Math.max(Date.now(), ultCarimbo + 1000); const d = new Date(ultCarimbo); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().replace(/[-:T]/g, '').slice(0, 14); };   // hora local
 async function montarExportacao(data, soPendentes = false) {
   const pdsDia = E.pds.filter(p => p.data === data && p.status === 'salva' && (!soPendentes || !p.exportado_em));
   if (!pdsDia.length) return null;
@@ -1496,7 +1531,7 @@ async function ajustarDaNuvem(c) {
   const local = pdDe(c.data, c.encarregado);
   if (local && local.status !== 'salva' && !confirm('Já existe um rascunho desta PD neste aparelho. Trocar pelo que está na nuvem?')) { modoAdmin('lancar'); E.data = c.data; return abrirPD(c.encarregado); }
   const x = clone(c);
-  delete x._arquivo; delete x._aparelho; delete x._confere;
+  delete x._arquivo; delete x._aparelho; delete x._confere; delete x.troca;
   x.fotos_nuvem = x.fotos || [];   // as fotos continuam nos arquivos FOTOS_ da nuvem
   x.fotos = [];
   Object.assign(x, { id: chave(c.data, c.encarregado), status: 'rascunho', aparelho: E.aparelho, prelista_aplicada: true,

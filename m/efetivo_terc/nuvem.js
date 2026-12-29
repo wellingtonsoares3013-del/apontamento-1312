@@ -35,7 +35,9 @@ const Nuvem = {
         const agora = new Date().toISOString();
         for (const p of pk.pds) {   // só marca se a PD não mudou durante o envio
           const atual = E.pds.find(x => x.id === p.id);
-          if (atual && atual.status === 'salva' && atual.salvo_em === p.salvo_em) { atual.exportado_em = agora; await BD.gravar('pds', atual); nPD++;
+          if (atual && atual.status === 'salva' && atual.salvo_em === p.salvo_em) { atual.exportado_em = agora;
+            if (atual.troca) { const v = chave(atual.troca.data, atual.encarregado); E.conf.delete(v); E.confNuvem.delete(atual.data); delete atual.troca; if (E.pd && E.pd.id === p.id) delete E.pd.troca; }
+            await BD.gravar('pds', atual); nPD++;
             // a PD aberta na tela é uma cópia: marca nela também, senão o “Voltar” grava a cópia sem a marca e ela sobe de novo
             if (E.pd && E.pd.id === p.id && E.pd.salvo_em === p.salvo_em) E.pd.exportado_em = agora; }
         }
@@ -120,6 +122,11 @@ const Nuvem = {
     try {
       const j = await Nuvem.chamar('feitas', { data });
       E.feitas = new Map((j.feitas || []).map(x => [norm(x.encarregado), x])); E.feitasDe = data;
+      for (const c of j.canceladas || []) {   // o ADMIN passou a PD para outro dia: a cópia antiga sai deste aparelho (só se já estava na nuvem, igual e sem foto por enviar)
+        const l = pdDe(data, c.encarregado); if (!l || l.status !== 'salva' || !l.exportado_em || l.troca || !(c.codigos || []).includes(l.codigo) || (E.pd && E.tela !== 'inicio' && E.pd.id === l.id)) continue;
+        if ((await fotosDaPD(l.id)).some(f => !f.exportada_em)) continue;
+        await BD.apagar('pds', l.id); E.pds = E.pds.filter(x => x.id !== l.id); E.conf.delete(l.id); aviso(`A PD de ${c.encarregado} de ${br(data)} passou para ${br(c.para)} (corrigida pelo administrador).`, 6000);
+      }
       if (E.tela === 'inicio' && E.data === data) desenhar();
     } catch (e) { /* a lista de pendentes continua com o que há no aparelho */ }
   },
